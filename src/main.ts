@@ -31,6 +31,8 @@ const framesPanel = $<HTMLDivElement>('frames');
 const frameInfo = $<HTMLSpanElement>('frameInfo');
 const miniAlbedo = $<HTMLCanvasElement>('miniAlbedo');
 const miniNormal = $<HTMLCanvasElement>('miniNormal');
+const mapAlbedo = $<HTMLCanvasElement>('mapAlbedo');
+const mapNormal = $<HTMLCanvasElement>('mapNormal');
 const downloadBtn = $<HTMLButtonElement>('download');
 const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-mode]'));
 const toggleBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-toggle]'));
@@ -340,27 +342,36 @@ cutSel.addEventListener('input', () => {
 function paintFrames() {
 	if (!frameState || !last) return;
 	const grid = frameState.grid;
-	for (const [canvas, src] of [[miniAlbedo, canvases.albedo], [miniNormal, canvases.normal]] as const) {
-		const ctx = canvas.getContext('2d')!;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
-		ctx.imageSmoothingEnabled = false;
-		ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+	const size = last.raw.size;
+	const cellPx = size / grid;
+	const n = frameState.nearest;
+	const topRow = grid - 1 - n.j;
+
+	for (const [big, map, src] of [[miniAlbedo, mapAlbedo, canvases.albedo], [miniNormal, mapNormal, canvases.normal]] as const) {
+		// 大图：把当前帧（最近的 cell）铺满，256px 原像素，看得清
+		const bctx = big.getContext('2d')!;
+		bctx.clearRect(0, 0, big.width, big.height);
+		bctx.imageSmoothingEnabled = false;
+		bctx.drawImage(src, n.i * cellPx, topRow * cellPx, cellPx, cellPx, 0, 0, big.width, big.height);
+
+		// 小图：整张图集，标出正在用的 2 到 3 帧，透明度即权重
+		const mctx = map.getContext('2d')!;
+		mctx.clearRect(0, 0, map.width, map.height);
+		mctx.imageSmoothingEnabled = false;
+		mctx.drawImage(src, 0, 0, map.width, map.height);
 		for (const c of frameState.cells) {
 			if (c.w < 0.02) continue;
-			const w = canvas.width / grid;
+			const w = map.width / grid;
 			const x = c.i * w;
 			const y = (grid - 1 - c.j) * w;
-			ctx.strokeStyle = `rgba(240,162,74,${(0.25 + 0.75 * c.w).toFixed(3)})`;
-			ctx.lineWidth = c.w > 0.5 ? 2 : 1;
-			ctx.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
-			if (c.w > 0.15) {
-				ctx.fillStyle = `rgba(240,162,74,${(0.06 + 0.12 * c.w).toFixed(3)})`;
-				ctx.fillRect(x, y, w, w);
-			}
+			mctx.strokeStyle = `rgba(240,162,74,${(0.25 + 0.75 * c.w).toFixed(3)})`;
+			mctx.lineWidth = c.w > 0.5 ? 2 : 1;
+			mctx.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
+			mctx.fillStyle = `rgba(240,162,74,${(0.05 + 0.1 * c.w).toFixed(3)})`;
+			mctx.fillRect(x, y, w, w);
 		}
 	}
 	const used = frameState.cells.filter(c => c.w >= 0.02);
-	const n = frameState.nearest;
 	frameInfo.textContent = used.length > 1
 		? `(${n.i},${n.j}) · ${used.length} 帧 · ${used.map(c => c.w.toFixed(2)).join('/')}`
 		: `(${n.i},${n.j}) · 第 ${n.j * grid + n.i} 帧`;
@@ -374,7 +385,7 @@ function startFrames() {
 	paintFrames();
 }
 
-for (const [kind, canvas] of [['albedo', miniAlbedo], ['normal', miniNormal]] as const) {
+for (const [kind, canvas] of [['albedo', miniAlbedo], ['normal', miniNormal], ['albedo', mapAlbedo], ['normal', mapNormal]] as const) {
 	canvas.addEventListener('click', () => openAtlas(kind));
 }
 
@@ -547,27 +558,36 @@ let frameState: { grid: number; cells: Array<{ i: number; j: number; w: number }
 function paintFrames() {
 	if (!frameState || !last) return;
 	const grid = frameState.grid;
-	for (const [canvas, src] of [[miniAlbedo, canvases.albedo], [miniNormal, canvases.normal]] as const) {
-		const ctx = canvas.getContext('2d')!;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
-		ctx.imageSmoothingEnabled = false;
-		ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+	const size = last.raw.size;
+	const cellPx = size / grid;
+	const n = frameState.nearest;
+	const topRow = grid - 1 - n.j;
+
+	for (const [big, map, src] of [[miniAlbedo, mapAlbedo, canvases.albedo], [miniNormal, mapNormal, canvases.normal]] as const) {
+		// 大图：把当前帧（最近的 cell）铺满，256px 原像素，看得清
+		const bctx = big.getContext('2d')!;
+		bctx.clearRect(0, 0, big.width, big.height);
+		bctx.imageSmoothingEnabled = false;
+		bctx.drawImage(src, n.i * cellPx, topRow * cellPx, cellPx, cellPx, 0, 0, big.width, big.height);
+
+		// 小图：整张图集，标出正在用的 2 到 3 帧，透明度即权重
+		const mctx = map.getContext('2d')!;
+		mctx.clearRect(0, 0, map.width, map.height);
+		mctx.imageSmoothingEnabled = false;
+		mctx.drawImage(src, 0, 0, map.width, map.height);
 		for (const c of frameState.cells) {
 			if (c.w < 0.02) continue;
-			const w = canvas.width / grid;
+			const w = map.width / grid;
 			const x = c.i * w;
 			const y = (grid - 1 - c.j) * w;
-			ctx.strokeStyle = `rgba(240,162,74,${(0.25 + 0.75 * c.w).toFixed(3)})`;
-			ctx.lineWidth = c.w > 0.5 ? 2 : 1;
-			ctx.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
-			if (c.w > 0.15) {
-				ctx.fillStyle = `rgba(240,162,74,${(0.06 + 0.12 * c.w).toFixed(3)})`;
-				ctx.fillRect(x, y, w, w);
-			}
+			mctx.strokeStyle = `rgba(240,162,74,${(0.25 + 0.75 * c.w).toFixed(3)})`;
+			mctx.lineWidth = c.w > 0.5 ? 2 : 1;
+			mctx.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
+			mctx.fillStyle = `rgba(240,162,74,${(0.05 + 0.1 * c.w).toFixed(3)})`;
+			mctx.fillRect(x, y, w, w);
 		}
 	}
 	const used = frameState.cells.filter(c => c.w >= 0.02);
-	const n = frameState.nearest;
 	frameInfo.textContent = used.length > 1
 		? `(${n.i},${n.j}) · ${used.length} 帧 · ${used.map(c => c.w.toFixed(2)).join('/')}`
 		: `(${n.i},${n.j}) · 第 ${n.j * grid + n.i} 帧`;
@@ -581,7 +601,7 @@ function startFrames() {
 	paintFrames();
 }
 
-for (const [kind, canvas] of [['albedo', miniAlbedo], ['normal', miniNormal]] as const) {
+for (const [kind, canvas] of [['albedo', miniAlbedo], ['normal', miniNormal], ['albedo', mapAlbedo], ['normal', mapNormal]] as const) {
 	canvas.addEventListener('click', () => openAtlas(kind));
 }
 
@@ -668,6 +688,13 @@ setDirty(false);
 		return bake();
 	},
 	frameInfo: () => frameInfo.textContent,
+	mapDrawn: () => {
+		const c = mapAlbedo.getContext('2d')!;
+		const d = c.getImageData(0, 0, mapAlbedo.width, mapAlbedo.height).data;
+		let colored = 0;
+		for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 8) colored++;
+		return colored;
+	},
 	minisDrawn: () => {
 		const c = miniAlbedo.getContext('2d')!;
 		const d = c.getImageData(0, 0, miniAlbedo.width, miniAlbedo.height).data;

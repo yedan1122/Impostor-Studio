@@ -90,11 +90,13 @@ const run = await withPage(
 			await new Promise(r => setTimeout(r, 400));
 			const after = window.__impostor.frameInfo();
 			const drawn = window.__impostor.minisDrawn();
+			const mapped = window.__impostor.mapDrawn();
+			const panel = document.getElementById('frames').getBoundingClientRect();
 			c.click();
 			await new Promise(r => setTimeout(r, 200));
 			const open = document.getElementById('atlasDialog').open;
 			document.getElementById('dlgClose').click();
-			return { overflow: Math.round(Math.max(0, box.right - host.right)), open, before, after, drawn };
+			return { overflow: Math.round(Math.max(0, box.right - host.right)), open, before, after, drawn, mapped, panel: [Math.round(panel.width), Math.round(panel.height)] };
 		})()`);
 
 		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
@@ -120,7 +122,9 @@ const checks = [
 	['应用后进入烘焙，可取消', run.cancelled.midStage === 'bake' && /已取消/.test(run.cancelled.status) && run.cancelled.stage === 'idle', `${run.cancelled.midStage} → ${run.cancelled.status.slice(0, 8)}`],
 	['烘焙中显示 ETA', run.cancelled.etaSeen === true, run.cancelled.midStatus.slice(0, 26)],
 	['帧面板贴在视口内', run.atlas.overflow === 0, `${run.atlas.overflow}px`],
-	['帧面板真的画了图', run.atlas.drawn > 500, String(run.atlas.drawn)],
+	['大图画出当前帧', run.atlas.drawn > 5000, String(run.atlas.drawn)],
+	['定位图画出整张图集', run.atlas.mapped > 2000, String(run.atlas.mapped)],
+	['面板不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
 	['点缩略图打开细节视图', run.atlas.open === true, String(run.atlas.open)],
 ];
