@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<title>Impostor verify</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="status">booting</div>
+  <script type="module">
+    import './src/golden.ts';
+    import './src/iou.ts';
+    import './src/checks.ts';
+    document.getElementById('status').textContent = 'ready';
+    window.__ready = true;
+  </script>
+</body>
+</html>

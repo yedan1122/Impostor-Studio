@@ -1,0 +1,248 @@
+// 预览：一个真场景，能看见 impostor 本体，四种模式对照。
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createImpostor, type ImpostorHandle } from './runtime.ts';
+import { frameDirection, type ImpostorSpec } from './spec.ts';
+
+export type PreviewMode = 'mesh' | 'strips' | 'blend' | 'parallax';
+
+export interface ActiveFrames {
+	cells: Array<{ i: number; j: number; w: number }>;
+	nearest: { i: number; j: number };
+	grid: number;
+}
+
+/** RGBA8 缓冲（左上角原点）转纹理：DataTexture 的 v=0 在底部，所以要翻一次行。 */
+export function toTexture(rgba: Uint8Array, size: number, srgb: boolean, opts: { mips?: boolean; aniso?: number } = {}): THREE.DataTexture {
+	const flipped = new Uint8Array(rgba.length);
+	const stride = size * 4;
+	for (let y = 0; y < size; y++) {
+		flipped.set(rgba.subarray((size - 1 - y) * stride, (size - y) * stride), y * stride);
+	}
+	const t = new THREE.DataTexture(flipped, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+	t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+	t.magFilter = THREE.LinearFilter;
+	// 旋转时的边缘噪点主要是缩小采样没 mipmap。albedo 开 mip 加各向异性，深度图不开（会把深度糊掉）
+	t.minFilter = opts.mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+	t.generateMipmaps = opts.mips === true;
+	if (opts.mips) t.anisotropy = opts.aniso ?? 4;
+	t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+	t.needsUpdate = true;
+	return t;
+}
+
+export class Preview {
+	private renderer: THREE.WebGLRenderer;
+	private scene = new THREE.Scene();
+	private camera: THREE.PerspectiveCamera;
+	private controls: OrbitControls;
+	private source: THREE.Object3D | null = null;
+	private impostor: ImpostorHandle | null = null;
+	private textures: THREE.Texture[] = [];
+	private raf = 0;
+	private mode: PreviewMode = 'parallax';
+	private wire = false;
+	private ghost = false;
+	private ghostMat = new THREE.MeshBasicMaterial({ color: 0x4ad6b0, transparent: true, opacity: 0.16, depthWrite: false });
+	private ghostSwaps: Array<{ mesh: THREE.Mesh; original: THREE.Material | THREE.Material[] }> = [];
+	private ro: ResizeObserver | null = null;
+	private grid = 8;
+	private centerV = new THREE.Vector3();
+	private dist = 1;
+	/** 相机换了视角就回调当前用到的那几帧，HUD 靠它实时更新 */
+	onFrames: ((f: ActiveFrames) => void) | null = null;
+	private lastKey = '';
+
+	constructor(container: HTMLElement) {
+		this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+		// updateStyle 必须是 true。写 false 时 canvas 的 CSS 尺寸会退化到绘制缓冲的像素尺寸，
+		// dpr 2 的屏幕上就是两倍大，被容器 overflow 裁掉，只剩左上角一块能看
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		this.renderer.setSize(container.clientWidth || 640, container.clientHeight || 480, true);
+		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+		container.appendChild(this.renderer.domElement);
+
+		this.scene.background = new THREE.Color(0x14181d);
+		this.camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.01, 1000);
+		this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+		this.controls.enableDamping = true;
+
+		const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x2a2118, 1.6);
+		const dir = new THREE.DirectionalLight(0xfff2d8, 2.2);
+		dir.position.set(3, 6, 4);
+		this.scene.add(hemi, dir);
+
+		this.resize(container);
+		this.ro = new ResizeObserver(() => this.resize(container));
+		this.ro.observe(container);
+		this.loop();
+	}
+
+	private resize(container: HTMLElement) {
+		const w = container.clientWidth || 640;
+		const h = container.clientHeight || 480;
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		this.renderer.setSize(w, h, true);
+		this.camera.aspect = w / h;
+		this.camera.updateProjectionMatrix();
+	}
+
+	load(source: THREE.Object3D, spec: ImpostorSpec, albedoRgba: Uint8Array, normalRgba: Uint8Array, size: number) {
+		this.clear();
+		this.source = source;
+		this.scene.add(source);
+		this.collectGhost();
+		this.ghost = false;
+
+		const albedoTex = toTexture(albedoRgba, size, true, { mips: true, aniso: 8 });
+		const normalTex = toTexture(normalRgba, size, false);
+		this.textures.push(albedoTex, normalTex);
+
+		this.impostor = createImpostor(spec, albedoTex, normalTex, { lit: true, wire: this.wire });
+		this.scene.add(this.impostor.mesh);
+		this.scene.add(this.impostor.wireMesh);
+
+		const c = new THREE.Vector3().fromArray(spec.center);
+		const r = spec.radius;
+		const ground = new THREE.Mesh(
+			new THREE.CircleGeometry(r * 4, 48),
+			new THREE.MeshStandardMaterial({ color: 0x2b3138, roughness: 1 }),
+		);
+		ground.rotation.x = -Math.PI / 2;
+		ground.position.y = c.y - r;
+		ground.name = '__ground';
+		this.scene.add(ground);
+
+		this.grid = spec.grid;
+		this.centerV.copy(c);
+		this.dist = r * 2.6;
+		this.controls.target.copy(c).setY(c.y - r * 0.1);
+		this.camera.position.copy(c).add(new THREE.Vector3(r * 2.1, r * 1.15, r * 2.1));
+		this.camera.updateProjectionMatrix();
+		this.applyMode();
+	}
+
+	/** 线框开关：在 shader 里画条带边界，不是后加的线，跟着裁切走。 */
+	setWire(on: boolean) {
+		this.wire = on;
+		this.impostor?.setOptions({ wire: on });
+	}
+
+	/** 源模型幽灵：半透明叠在原位，用来看 impostor 与网格对不对得上。 */
+	setGhost(on: boolean) {
+		this.ghost = on;
+		this.applyGhost();
+	}
+
+	private applyGhost() {
+		if (!this.source) return;
+		if (this.ghost) {
+			for (const s of this.ghostSwaps) s.mesh.material = this.ghostMat;
+			this.source.visible = true;
+		} else {
+			for (const s of this.ghostSwaps) s.mesh.material = s.original;
+			this.ghostSwaps = [];
+			this.applyMode();
+		}
+	}
+
+	private collectGhost() {
+		this.ghostSwaps = [];
+		this.source?.traverse(o => {
+			const mesh = o as THREE.Mesh;
+			if (!mesh.isMesh) return;
+			this.ghostSwaps.push({ mesh, original: mesh.material });
+		});
+	}
+
+	/** 只改材质参数，不重烤。 */
+	setRuntime(opts: { blend?: boolean; parallax?: 0 | 1 | 2; cutout?: number }) {
+		this.impostor?.setOptions(opts);
+	}
+
+	setMode(mode: PreviewMode) {
+		this.mode = mode;
+		this.applyMode();
+	}
+
+	private applyMode() {
+		if (!this.source || !this.impostor) return;
+		this.source.visible = this.mode === 'mesh' || this.ghost;
+		this.impostor.mesh.visible = this.mode !== 'mesh';
+		this.impostor.wireMesh.visible = this.mode !== 'mesh' && this.wire;
+		this.impostor.setOptions({
+			blend: this.mode === 'blend' || this.mode === 'parallax',
+			parallax: this.mode === 'parallax' ? 1 : 0,
+			lit: true,
+		});
+	}
+
+	private loop = () => {
+		this.raf = requestAnimationFrame(this.loop);
+		this.controls.update();
+		this.renderer.render(this.scene, this.camera);
+		if (this.impostor?.mesh.visible) {
+			const f = this.activeFrames();
+			const key = f.cells.map(c => `${c.i},${c.j},${c.w.toFixed(2)}`).join('|');
+			if (key !== this.lastKey) { this.lastKey = key; this.onFrames?.(f); }
+		}
+	};
+
+	/** 当前视角落在哪几帧上。与顶点着色器的编码同一套数学，改一处必须改两处。 */
+	activeFrames(): ActiveFrames {
+		const g1 = this.grid - 1;
+		const d = this.camera.position.clone().sub(this.impostor ? this.impostor.mesh.position : this.centerV);
+		// 相机方向转到 impostor 对象空间（impostor 只有平移，没有旋转）
+		d.normalize();
+		const b = new THREE.Vector3(d.x, -d.z, Math.max(d.y, 0));
+		const s = Math.abs(b.x) + Math.abs(b.y) + b.z || 1;
+		const px = b.x / s;
+		const py = b.y / s;
+		const gx = ((px + py) * 0.5 + 0.5) * g1;
+		const gy = ((px - py) * 0.5 + 0.5) * g1;
+		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+		const bx = clamp(Math.floor(gx), 0, g1 - 1);
+		const by = clamp(Math.floor(gy), 0, g1 - 1);
+		const tx = clamp(gx - bx, 0, 1);
+		const ty = clamp(gy - by, 0, 1);
+		const cells = [
+			{ i: bx, j: by, w: 1 - Math.max(tx, ty) },
+			{ i: bx + (tx > ty ? 1 : 0), j: by + (tx > ty ? 0 : 1), w: Math.abs(tx - ty) },
+			{ i: bx + 1, j: by + 1, w: Math.min(tx, ty) },
+		];
+		const ni = clamp(Math.round(gx), 0, g1);
+		const nj = clamp(Math.round(gy), 0, g1);
+		return { cells, nearest: { i: ni, j: nj }, grid: this.grid };
+	}
+
+	/** 把相机放到某个帧的方向上，用来点 HUD 里的格子对位。 */
+	lookFrom(i: number, j: number) {
+		const dir = frameDirection(i, j, this.grid);
+		const v = new THREE.Vector3(dir[0], dir[1], dir[2]);
+		this.camera.position.copy(this.centerV).addScaledVector(v, this.dist);
+		this.camera.up.set(0, 1, 0);
+		this.camera.lookAt(this.centerV);
+		this.controls.target.copy(this.centerV);
+		this.controls.update();
+	}
+
+	private clear() {
+		if (this.source) this.scene.remove(this.source);
+		if (this.impostor) { this.scene.remove(this.impostor.mesh); this.scene.remove(this.impostor.wireMesh); this.impostor.dispose(); }
+		for (const t of this.textures) t.dispose();
+		this.textures = [];
+		const ground = this.scene.getObjectByName('__ground');
+		if (ground) this.scene.remove(ground);
+		this.source = null;
+		this.impostor = null;
+	}
+
+	dispose() {
+		cancelAnimationFrame(this.raf);
+		this.ro?.disconnect();
+		this.clear();
+		this.ghostMat.dispose();
+		this.controls.dispose();
+		this.renderer.dispose();
+	}
+}

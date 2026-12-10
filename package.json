@@ -1,0 +1,36 @@
+{
+  "name": "impostor-studio",
+  "version": "1.0.0",
+  "description": "Octahedral impostor baker for the web: model in, atlases plus ImpostorSpec out",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test \"test/*.test.ts\"",
+    "verify": "npm run verify:docs && npm run smoke",
+    "verify:golden": "node scripts/verify-golden.mjs",
+    "verify:iou": "node scripts/verify-iou.mjs",
+    "verify:export": "node scripts/verify-export.mjs",
+    "verify:formats": "node scripts/verify-formats.mjs",
+    "verify:docs": "node scripts/verify-docs.mjs && node scripts/check-spec.mjs",
+    "shot": "node scripts/screenshot.mjs parallax artifacts/demo.png",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "verify:params": "node scripts/verify-params.mjs",
+    "verify:queue": "node scripts/verify-queue.mjs --count 10",
+    "verify:fbx": "node scripts/verify-fbx.mjs",
+    "verify:textures": "node scripts/verify-textures.mjs",
+    "measure": "node scripts/measure.mjs",
+    "verify:preview": "node scripts/verify-preview.mjs",
+    "verify:full": "npm run verify:golden && npm run verify:iou && npm run verify:export && npm run verify:params && npm run verify:preview && npm run verify:textures && npm run verify:formats && npm run verify:queue && npm run verify:fbx",
+    "smoke": "node scripts/smoke.mjs --mode=success"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.186.1"
+  }
+}

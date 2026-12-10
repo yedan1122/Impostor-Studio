@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Impostor Studio</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #12161d;
+    --panel-2: #161b24;
+    --line: #232b37;
+    --line-soft: #1a212b;
+    --ink: #e7ecf4;
+    --ink-2: #a7b3c4;
+    --ink-3: #7b8798;
+    --accent: #f0a24a;
+    --accent-ink: #201404;
+    --ok: #79e0b4;
+    --bad: #ff8f80;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.55 system-ui, "Segoe UI", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  ::selection { background: rgba(240, 162, 74, .3); }
+  :focus-visible { outline: 2px solid rgba(240, 162, 74, .55); outline-offset: 2px; border-radius: 6px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; border: 3px solid var(--bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- top bar ---------- */
+  .top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line-soft);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand svg { width: 18px; height: 18px; color: var(--accent); }
+  .brand h1 {
+    margin: 0; font-size: 12px; font-weight: 600;
+    letter-spacing: .16em; text-transform: uppercase;
+  }
+  .brand .ver {
+    font: 11px/1 var(--mono); color: var(--ink-3);
+    border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px;
+  }
+  .top-meta { display: flex; align-items: center; gap: 14px; color: var(--ink-3); font-size: 12px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    font: 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em;
+    color: var(--ink-2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px;
+  }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--ink-3); }
+  .pill[data-state="busy"] { color: var(--accent); border-color: rgba(240,162,74,.35); }
+  .pill[data-state="busy"]::before { background: var(--accent); }
+  .pill[data-state="done"] { color: var(--ok); border-color: rgba(121,224,180,.3); }
+  .pill[data-state="done"]::before { background: var(--ok); }
+  .pill[data-state="error"] { color: var(--bad); border-color: rgba(255,143,128,.35); }
+  .pill[data-state="error"]::before { background: var(--bad); }
+
+  /* ---------- bench ---------- */
+  .bench {
+    flex: 1 1 auto; display: grid; grid-template-columns: 296px minmax(0, 1fr);
+    gap: 20px; padding: 20px; min-height: 420px;
+  }
+  .rail { display: flex; flex-direction: column; gap: 20px; min-height: 0; overflow: auto; padding-right: 4px; }
+
+  .group { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .group-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
+    font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3);
+  }
+  .group-head .mono { font: 11px/1 var(--mono); color: var(--ink-2); text-transform: none; letter-spacing: 0; }
+  .group-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* drop */
+  .drop {
+    margin: 14px; border: 1px dashed var(--line); border-radius: 8px;
+    padding: 20px 14px; text-align: center; transition: border-color .15s, background .15s;
+  }
+  .drop.hot { border-color: var(--accent); background: rgba(240,162,74,.06); }
+  .drop .drop-title { margin: 0 0 4px; font-size: 13px; color: var(--ink); }
+  .drop .drop-sub { margin: 0 0 12px; font-size: 12px; color: var(--ink-3); }
+  .drop.armed { display: none; }
+  .file-row { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+  .file-row.on { display: flex; }
+  .file-name { font: 12px/1 var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* controls */
+  .field { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 10px; }
+  .field > label { font-size: 12px; color: var(--ink-3); }
+  .field .suffix { font: 11px/1 var(--mono); color: var(--ink-3); }
+  select, .range-wrap { width: 100%; }
+  select {
+    appearance: none; width: 100%; padding: 7px 28px 7px 10px;
+    background: var(--panel-2) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%237b8798' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center;
+    color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+    font: 13px/1.2 inherit; cursor: pointer;
+  }
+  select:hover { border-color: #2e3846; }
+  .range-wrap { display: flex; align-items: center; gap: 10px; }
+  /* 轨道 4px，但控件本身 22px，手指点得到 */
+  input[type=range] {
+    flex: 1; appearance: none; height: 22px; background: transparent;
+    background-image: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%));
+    background-repeat: no-repeat; background-position: center; background-size: 100% 4px;
+    border-radius: 999px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    appearance: none; width: 14px; height: 14px; border-radius: 999px;
+    background: var(--ink); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--line);
+  }
+  .range-val { font: 12px/1 var(--mono); color: var(--accent); min-width: 34px; text-align: right; }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--ink); font: 13px/1 inherit; cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+  }
+  .btn:hover:not(:disabled) { border-color: #33404f; background: #1a2029; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #f7ad5c; border-color: #f7ad5c; }
+  .btn.ghost { background: transparent; }
+
+  /* ---------- stage ---------- */
+  .stage { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .stage-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
+  .segmented button {
+    border: 0; background: transparent; color: var(--ink-2);
+    padding: 6px 12px; border-radius: 6px; font: 12px/1 inherit; cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .segmented button:hover { color: var(--ink); }
+  .segmented button.on { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(240,162,74,.35); }
+  .spacer { flex: 1; }
+
+  .viewport {
+    position: relative; flex: 1; min-height: 320px; border: 1px solid var(--line);
+    border-radius: 12px; overflow: hidden; background: #0e1116;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+    transition: border-color .26s var(--ease), box-shadow .26s var(--ease);
+  }
+  .viewport.settled { border-color: rgba(240,162,74,.35); box-shadow: 0 18px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(240,162,74,.18); }
+  .viewport canvas { position: absolute; inset: 1px; display: block; }
+  .empty {
+    position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; gap: 6px;
+    text-align: center; color: var(--ink-3); background:
+      radial-gradient(60% 50% at 50% 45%, rgba(240,162,74,.05), transparent 70%);
+  }
+  .empty svg { width: 34px; height: 34px; margin: 0 auto 6px; color: var(--ink-3); }
+  .empty strong { color: var(--ink-2); font-weight: 500; font-size: 14px; }
+  .empty span { font-size: 12px; }
+  .empty.off { display: none; }
+
+  .progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: transparent; z-index: 3; opacity: 0; transition: opacity .2s; }
+  .progress.on { opacity: 1; background: rgba(255,255,255,.06); }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+
+  .hud {
+    position: absolute; left: 12px; bottom: 12px; z-index: 2;
+    display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none;
+  }
+  .chip {
+    font: 11px/1 var(--mono); color: var(--ink-2);
+    background: rgba(11,13,16,.72); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; backdrop-filter: blur(6px);
+    font-variant-numeric: tabular-nums;
+  }
+  .chip b { color: var(--ink); font-weight: 500; }
+  .chip.accent b { color: var(--accent); }
+  .hud.off { display: none; }
+
+  /* ---------- 帧面板（贴在 3D 视口右下角） ---------- */
+  .frames {
+    position: absolute; right: 12px; bottom: 12px; z-index: 2;
+    display: flex; flex-direction: column; gap: 8px; padding: 10px;
+    background: rgba(11,13,16,.78); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: blur(8px);
+  }
+  .frames.off { display: none; }
+  .frames-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .frames-head span:first-child { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+  .frames-head .mono { font: 11px/1 var(--mono); color: var(--accent); }
+  .frames-body { display: flex; gap: 8px; }
+  .frames figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+  .frames canvas {
+    width: 92px; height: 92px; display: block; border-radius: 6px; background: #0e1116;
+    border: 1px solid var(--line); image-rendering: pixelated; cursor: zoom-in;
+  }
+  .frames canvas:hover { border-color: rgba(240,162,74,.4); }
+  .frames figcaption { font: 10px/1 var(--mono); color: var(--ink-3); text-align: center; }
+  @media (max-width: 900px) { .frames { display: none; } }
+
+  /* ---------- 帧面板：贴在视口右下角，实时显示当前用到的帧 ---------- */
+  .frames {
+    position: absolute; right: 12px; bottom: 12px; z-index: 2;
+    display: flex; flex-direction: column; gap: 8px; padding: 10px;
+    background: rgba(11,13,16,.78); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: blur(8px);
+  }
+  .frames.off { display: none; }
+  .frames-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .frames-head span:first-child { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+  .frames-head .mono { font: 11px/1 var(--mono); color: var(--accent); }
+  .frames-body { display: flex; gap: 8px; }
+  .frames figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+  .frames canvas {
+    width: 92px; height: 92px; display: block; border-radius: 6px; background: #0e1116;
+    border: 1px solid var(--line); image-rendering: pixelated; cursor: zoom-in;
+  }
+  .frames canvas:hover { border-color: rgba(240,162,74,.4); }
+  .frames figcaption { font: 10px/1 var(--mono); color: var(--ink-3); text-align: center; }
+
+  /* 参数脏状态 */
+  .apply-bar {
+    display: none; align-items: center; gap: 10px; padding: 10px 12px;
+    border-top: 1px solid var(--line-soft); background: rgba(240,162,74,.05);
+  }
+  .apply-bar.on { display: flex; }
+  .apply-bar span { font-size: 12px; color: var(--accent); }
+  .apply-bar .btn { margin-left: auto; }
+
+  /* 解析阶段的骨架 */
+  .skeleton { position: absolute; inset: 0; z-index: 2; display: none; place-content: center; gap: 10px; text-align: center; background: #0e1116; }
+  .viewport[data-stage="parse"] .skeleton { display: grid; }
+  .viewport[data-stage="parse"] #empty { display: none; }
+  .skeleton i {
+    display: block; width: min(46%, 320px); height: 96px; margin: 0 auto 4px; border-radius: 8px;
+    background: linear-gradient(100deg, var(--panel) 20%, #1d2531 40%, var(--panel) 60%) 0 0 / 220% 100%;
+    animation: sweep 1.1s linear infinite;
+  }
+  .skeleton span { font: 12px/1 var(--mono); color: var(--ink-3); }
+  @keyframes sweep { to { background-position: -220% 0; } }
+  @media (prefers-reduced-motion: reduce) { .skeleton i { animation: none; } .viewport { transition: none; } }
+
+  .cancel-btn { display: none; }
+  .stage-bar.busy .cancel-btn { display: inline-flex; }
+
+  /* 细节视图 */
+  dialog#atlasDialog {
+    width: min(1040px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); color: var(--ink);
+  }
+  dialog#atlasDialog::backdrop { background: rgba(4,6,9,.72); backdrop-filter: blur(3px); }
+  .dlg-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+  .dlg-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
+  .dlg-head .meta { font: 11px/1 var(--mono); color: var(--ink-3); }
+  .dlg-head .btn { margin-left: auto; }
+  .dlg-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px; }
+  .dlg-atlas { position: relative; border: 1px solid var(--line); border-radius: 8px; background: #0e1116; }
+  .dlg-atlas canvas { display: block; width: 100%; height: auto; cursor: crosshair; }
+  .dlg-side { display: flex; flex-direction: column; gap: 10px; }
+  .dlg-side canvas { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 6px; background: #0e1116; }
+  .dlg-side p { margin: 0; font: 11px/1.5 var(--mono); color: var(--ink-3); }
+  @media (max-width: 900px) { .dlg-body { grid-template-columns: minmax(0, 1fr); } .frames { display: none; } }
+
+  /* ---------- status line ---------- */
+  .status-line {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 20px; border-top: 1px solid var(--line-soft);
+    font: 12px/1.4 var(--mono); color: var(--ink-2); min-height: 38px;
+  }
+  .status-line[data-state="error"] { color: var(--bad); }
+  .status-line[data-state="done"] { color: var(--ok); }
+
+  @media (max-width: 900px) {
+    /* 窄屏整体改自然流，避免 flex 把参数栏压扁 */
+    body { display: block; height: auto; }
+    .rail { overflow: visible; flex: 0 0 auto; }
+    /* 窄屏不抢高度：舞台固定高，参数在下面顺着滚 */
+    .bench { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+    .stage { height: 52vh; min-height: 300px; margin-bottom: 20px; }
+    .rail { order: 2; }
+    .stage { order: 1; }
+    .rack { grid-template-columns: minmax(0, 1fr); }
+    .viewport { min-height: 300px; }
+    .slab .art { height: 132px; }
+    select, .btn, .segmented button { min-height: 40px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M12 2 21 7v10l-9 5-9-5V7z" />
+        <path d="M12 2v20M3 7l9 5 9-5" opacity=".55" />
+      </svg>
+      <h1>Impostor Studio</h1>
+      <span class="ver">1.0</span>
+    </div>
+    <div class="top-meta">
+      <span>本地运行 · 不上传</span>
+      <span id="pill" class="pill" data-state="idle">空闲</span>
+    </div>
+  </header>
+
+  <div class="bench">
+    <aside class="rail">
+      <section class="group">
+        <div class="group-head"><span>输入</span><span class="mono" id="fileName">未选择</span></div>
+        <div id="drop" class="drop">
+          <p class="drop-title">拖入模型</p>
+          <p class="drop-sub">GLB · OBJ · FBX，贴图一起拖</p>
+          <label class="btn primary">选择文件
+            <input id="file" type="file" accept=".glb,.gltf,.obj,.fbx" multiple hidden />
+          </label>
+        </div>
+        <div class="file-row" id="fileRow">
+          <span class="file-name" id="fileMeta">—</span>
+          <label class="btn ghost">换一个
+            <input id="file2" type="file" accept=".glb,.gltf,.obj,.fbx" multiple hidden />
+          </label>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="group-head"><span>预设</span><span class="mono">4 组</span></div>
+        <div class="group-body">
+          <select id="preset" aria-label="预设">
+            <option value="tree">树 · 8 × 256 · 单步视差</option>
+            <option value="far">远景 · 4 × 128 · 无视差</option>
+            <option value="hero">主角 · 16 × 512 · 双步视差</option>
+            <option value="hard">硬表面 · 8 × 512 · 双步视差</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="group-head"><span>烘焙</span><span class="mono">grid × cell</span></div>
+        <div class="group-body">
+          <div class="field"><label for="grid">视角网格</label><select id="grid"><option>4</option><option selected>8</option><option>16</option></select></div>
+          <div class="field"><label for="cell">每帧像素</label><select id="cell"><option>128</option><option selected>256</option><option>512</option></select></div>
+          <div class="field"><label for="rows">条带行数</label><select id="rows"><option>4</option><option selected>8</option><option>16</option></select></div>
+        </div>
+        <div class="apply-bar" id="applyBar">
+          <span>参数已改，画面仍是旧的</span>
+          <button id="apply" class="btn primary">应用并重烤</button>
+        </div>
+      </section>
+
+      <section class="group" id="runtimeGroup">
+        <div class="group-head"><span>高级</span><span class="mono">改完即生效</span></div>
+        <div class="group-body" id="runtimeBody" hidden>
+          <div class="field"><label for="blend">混合</label><select id="blend"><option value="nearest">最近帧</option><option value="blend" selected>三帧</option></select></div>
+          <div class="field"><label for="parallax">视差</label><select id="parallax"><option value="0">关</option><option value="1" selected>单步</option><option value="2">双步</option></select></div>
+          <div class="field"><label for="cutout">裁剪阈值</label>
+            <div class="range-wrap">
+              <input id="cutout" type="range" min="0.3" max="0.7" step="0.05" value="0.4" />
+              <span class="range-val" id="cutoutVal">0.40</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <button id="advToggle" class="btn ghost" aria-expanded="false" aria-controls="runtimeBody">高级参数</button>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-bar">
+        <div class="segmented" role="group" aria-label="渲染模式">
+          <button data-mode="mesh">网格</button>
+          <button data-mode="strips">条带</button>
+          <button data-mode="blend">混合</button>
+          <button data-mode="parallax" class="on">视差</button>
+        </div>
+        <div class="segmented" role="group" aria-label="检查">
+          <button data-toggle="wire">线框</button>
+          <button data-toggle="ghost">源模型</button>
+        </div>
+        <span class="spacer"></span>
+        <button id="cancel" class="btn cancel-btn">取消</button>
+        <button id="download" class="btn primary" disabled>下载资产包</button>
+      </div>
+
+      <div id="preview" class="viewport">
+        <div id="empty" class="empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M12 16V4m0 0L7 9m5-5 5 5" />
+            <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+          </svg>
+          <strong>把模型拖到这里</strong>
+          <span>烤完拖动鼠标旋转，对照四种画法</span>
+        </div>
+        <div id="skeleton" class="skeleton"><i></i><span id="skeletonText">解析模型…</span></div>
+        <div id="bar" class="progress"><i id="barFill"></i></div>
+        <div id="frames" class="frames off">
+          <div class="frames-head"><span>当前帧</span><span class="mono" id="frameInfo">—</span></div>
+          <div class="frames-body">
+            <figure><canvas id="miniAlbedo" width="92" height="92"></canvas><figcaption>albedo</figcaption></figure>
+            <figure><canvas id="miniNormal" width="92" height="92"></canvas><figcaption>normal</figcaption></figure>
+          </div>
+        </div>
+        <div id="hud" class="hud off">
+          <span class="chip">grid <b id="hudGrid">8</b></span>
+          <span class="chip">cell <b id="hudCell">256</b></span>
+          <span class="chip">半径 <b id="hudRadius">—</b></span>
+          <span class="chip accent">覆盖率 <b id="hudOpaque">—</b></span>
+          <span class="chip">条带 <b id="hudStrips">—</b></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div hidden>
+    <canvas id="albedo" width="256" height="256"></canvas>
+    <canvas id="normal" width="256" height="256"></canvas>
+  </div>
+
+  <div class="status-line" id="status" data-state="idle" aria-live="polite">空闲。拖入一个模型开始。</div>
+
+  <dialog id="atlasDialog">
+    <div class="dlg-head">
+      <h2>图集细节</h2>
+      <span class="meta" id="dlgMeta">—</span>
+      <button class="btn ghost" id="dlgClose">关闭</button>
+    </div>
+    <div class="dlg-body">
+      <div class="dlg-atlas"><canvas id="atlasBig" width="1024" height="1024"></canvas></div>
+      <div class="dlg-side">
+        <canvas id="cellView" width="256" height="256"></canvas>
+        <p id="cellInfo">点左侧任意格子，看单帧的原始像素。</p>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
