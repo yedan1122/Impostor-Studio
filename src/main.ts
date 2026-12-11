@@ -435,12 +435,17 @@ for (const el of [fileInput, fileInput2]) {
 		if (files.length) void openFiles(files);
 	});
 }
-for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('hot'); });
-for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('hot'); });
-drop.addEventListener('drop', e => {
-	const files = Array.from((e as DragEvent).dataTransfer?.files ?? []);
-	if (files.length) void openFiles(files);
-});
+/** 左栏和 3D 视口共用同一个导入入口，拖到哪儿都能进。 */
+function bindDropTarget(el: HTMLElement) {
+	for (const ev of ['dragenter', 'dragover']) el.addEventListener(ev, e => { e.preventDefault(); el.classList.add('hot'); });
+	for (const ev of ['dragleave', 'drop']) el.addEventListener(ev, e => { e.preventDefault(); el.classList.remove('hot'); });
+	el.addEventListener('drop', e => {
+		const files = Array.from((e as DragEvent).dataTransfer?.files ?? []);
+		if (files.length) void openFiles(files);
+	});
+}
+bindDropTarget(drop);
+bindDropTarget(previewHost);
 downloadBtn.addEventListener('click', () => void download());
 
 async function download() {

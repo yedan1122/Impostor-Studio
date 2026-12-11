@@ -49,8 +49,8 @@ void basisOf(vec2 ij, out vec3 f, out vec3 r, out vec3 u) {
 	u = cross(f, r);
 }
 
-void rowBounds(float slot, int row, float sinRoll, out vec2 edges, out float sil) {
-	vec4 bt = texelFetch(uBounds, ivec2(int(slot), 0), 0);
+vec2 rowOwn(int slot, int row) {
+	vec4 bt = texelFetch(uBounds, ivec2(slot, 0), 0);
 	uint lw = uint(bt.x) | (uint(bt.y) << 16u);
 	uint rw = uint(bt.z) | (uint(bt.w) << 16u);
 	vec2 own = vec2(
@@ -58,9 +58,34 @@ void rowBounds(float slot, int row, float sinRoll, out vec2 edges, out float sil
 		(float((rw >> uint(row * 4)) & 15u) + 17.0) / 32.0
 	);
 	bool empty = ((lw >> uint(row * 4)) & 15u) == 15u && ((rw >> uint(row * 4)) & 15u) == 0u;
-	own = empty ? vec2(1.0, 0.0) : own;
-	sil = texelFetch(uSil, ivec2(int(slot), 0), 0).r;
-	edges = own;
+	return empty ? vec2(1.0, 0.0) : own;
+}
+
+/**
+ * 一行在某个帧里能覆盖到的水平范围。
+ * 相邻帧绕视线轴有相对旋转（roll）时，同一行不再对应同一块内容，
+ * 所以按报告 6.4 取两个保守界的交集：本行加邻行并按 sinRoll 外扩，以及剪影圆在该行高度的弦。
+ */
+void rowBounds(float slot, int row, float sinRoll, out vec2 edges, out float sil) {
+	int slotI = int(slot);
+	vec2 own = rowOwn(slotI, row);
+	vec2 near = vec2(
+		min(own.x, min(rowOwn(slotI, max(row - 1, 0)).x, rowOwn(slotI, min(row + 1, uRows - 1)).x)),
+		max(own.y, max(rowOwn(slotI, max(row - 1, 0)).y, rowOwn(slotI, min(row + 1, uRows - 1)).y))
+	);
+	vec2 set = sinRoll > 0.01 ? near : own;
+	float grow = sinRoll * 0.5;
+	vec2 wide = set.x > set.y ? set : vec2(set.x - grow, set.y + grow);
+	vec2 rows = sinRoll > 0.24 ? vec2(0.0, 1.0) : wide;
+
+	sil = texelFetch(uSil, ivec2(slotI, 0), 0).r;
+	float rowLo = float(row) / float(uRows) - 0.5;
+	float rowHi = float(row + 1) / float(uRows) - 0.5;
+	float rowDist = max(0.0, max(rowLo, -rowHi));
+	float halfChord = sqrt(max(sil * sil - rowDist * rowDist, 0.0));
+	vec2 circle = sil > rowDist ? vec2(0.5 - halfChord, 0.5 + halfChord) : vec2(1.0, 0.0);
+
+	edges = vec2(max(rows.x, circle.x), min(rows.y, circle.y));
 }
 
 void main() {
@@ -246,6 +271,10 @@ void main() {
 			float dA = textureGrad(uNormalDepth, atlasUV(vCellA.xy, uvA), gxA, gyA).a;
 			float dB = textureGrad(uNormalDepth, atlasUV(vCellB.xy, uvB), gxB, gyB).a;
 			float dC = textureGrad(uNormalDepth, atlasUV(vCellC.xy, uvC), gxC, gyC).a;
+			// 1 是「没有有效深度」的哨兵：背景不该参与视差，退回平面查表
+			dA = dA < 0.999 ? dA : 0.5;
+			dB = dB < 0.999 ? dB : 0.5;
+			dC = dC < 0.999 ? dC : 0.5;
 			uvA = uv0A + offA * (0.5 - dA);
 			uvB = uv0B + offB * (0.5 - dB);
 			uvC = uv0C + offC * (0.5 - dC);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { withPage, writeReport } from './harness.mjs';
 
-const THRESHOLDS = { nearest: 0.8, blend3: 0.8, parallax: 0.92, parallax2: 0.93 };
+const THRESHOLDS = { nearest: 0.8, blend3: 0.8, parallax: 0.92, parallax2: 0.93, orbit36: 0.8 };
 fs.mkdirSync(path.join(process.cwd(), 'artifacts', 'ref'), { recursive: true });
 fs.copyFileSync('C:/Users/yedan/kvy-ref/CommonTree_1.glb', 'artifacts/ref/subject.glb');
 
@@ -30,7 +30,8 @@ for (const r of data) {
 	const limit = THRESHOLDS[r.config];
 	const ok = r.mean >= limit;
 	if (!ok) failed++;
-	lines.push(`| ${r.config} | ${r.views.map((v) => v.iou.toFixed(3)).join(' | ')} | ${r.mean.toFixed(3)} | ${limit} | ${ok ? 'PASS' : 'FAIL'} |`);
+	const cols = r.config === 'orbit36' ? `${r.min.toFixed(3)} 最差 / ${r.mean.toFixed(3)} 均值` : r.views.map((v) => v.iou.toFixed(3)).join(' | ');
+	lines.push(`| ${r.config} | ${cols} | ${r.mean.toFixed(3)} | ${limit} | ${ok ? 'PASS' : 'FAIL'} |`);
 }
 if (rows.errors.length) { failed++; lines.push(`\n页面异常：${rows.errors.join(' | ')}`); }
 lines.push(`\n结论 ${failed === 0 ? 'PASS' : `FAIL（${failed} 项）`}\n`);

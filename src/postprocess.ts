@@ -20,6 +20,14 @@ export interface RawBake {
 // guard: below it the RGB is not trustworthy (it was zeroed, or never written).
 const ALPHA_EPS = 0.004;
 
+/** 同一张图集里，格子边界不是数据边界。跨格借用颜色与深度会让邻视角污染当前帧。 */
+function sameCell(x0: number, y0: number, x1: number, y1: number, size: number, grid: number): boolean {
+	if (!grid || grid < 2) return true;
+	const cell = size / grid;
+	return Math.floor(x0 / cell) === Math.floor(x1 / cell) && Math.floor(y0 / cell) === Math.floor(y1 / cell);
+}
+
+
 // The atlas stores 8 rows of 4-bit bounds per frame (two uint32 words).
 const MAX_PACKED_ROWS = 8;
 
@@ -125,7 +133,7 @@ function jumpFlood(alphaAt: (pixel: number) => number, size: number): { sx: Int3
  * Extend the first `channels` channels of every empty pixel from the nearest solid pixel,
  * up to `radiusPx` away (Euclidean). With channels = 3 alpha is never touched.
  */
-export function dilate(px: Float32Array, size: number, radiusPx: number, channels: 3 | 4): void {
+export function dilate(px: Float32Array, size: number, radiusPx: number, channels: 3 | 4, grid = 0): void {
 	if (!(radiusPx > 0) || size <= 0) return;
 	const n = size * size;
 	const { sx, sy } = jumpFlood((p) => px[p * 4 + 3], size);
@@ -139,6 +147,7 @@ export function dilate(px: Float32Array, size: number, radiusPx: number, channel
 		const y = (p - x) / size;
 		const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
 		if (d2 > r2) continue;
+		if (!sameCell(x, y, cx, cy, size, grid)) continue;
 		const dst = p * 4;
 		const src = cy * size + cx;
 		px[dst] = px[src * 4];
@@ -156,7 +165,7 @@ export function dilate(px: Float32Array, size: number, radiusPx: number, channel
  * `solidAlpha` is either the interleaved RGBA albedo (length size*size*4, A read at i*4+3)
  * or a per-pixel alpha mask (length size*size).
  */
-export function fillDepth(nd: Float32Array, size: number, radiusPx: number, solidAlpha: Float32Array): void {
+export function fillDepth(nd: Float32Array, size: number, radiusPx: number, solidAlpha: Float32Array, grid = 0): void {
 	if (size <= 0) return;
 	const perPixel = solidAlpha.length === size * size;
 	const alphaAt = perPixel
@@ -174,6 +183,7 @@ export function fillDepth(nd: Float32Array, size: number, radiusPx: number, soli
 		const y = (p - x) / size;
 		const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
 		if (d2 > r2) continue;
+		if (!sameCell(x, y, cx, cy, size, grid)) continue;
 		nd[p * 4 + 3] = nd[(cy * size + cx) * 4 + 3];
 	}
 }

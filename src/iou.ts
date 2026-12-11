@@ -10,6 +10,7 @@ export interface IouResult {
 	config: string;
 	views: Array<{ elevationDeg: number; iou: number; areaA: number; areaB: number; bboxA: number[]; bboxB: number[] }>;
 	mean: number;
+	min: number;
 }
 
 const RES = 256;
@@ -90,9 +91,10 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 		return a;
 	};
 
+	let azimuth = 0.7;
 	const setView = (elevationDeg: number) => {
 		const el = (elevationDeg * Math.PI) / 180;
-		const az = 0.7;
+		const az = azimuth;
 		camera.position.set(
 			center.x + Math.cos(el) * Math.cos(az) * dist,
 			center.y + Math.sin(el) * dist,
@@ -110,11 +112,14 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 		{ name: 'parallax2', blend: true, parallax: 2 },
 	];
 
+	// 连续环绕：36 个方位角，20° 仰角。均值会掩盖局部最坏角度，所以单独跑一遍
+	const orbitViews: Array<{ elevationDeg: number; iou: number; areaA: number; areaB: number; bboxA: number[]; bboxB: number[] }> = [];
 	const out: IouResult[] = [];
 	for (const cfg of configs) {
 		impostor.setOptions({ blend: cfg.blend, parallax: cfg.parallax, lit: false });
 		const views: Array<{ elevationDeg: number; iou: number; areaA: number; areaB: number; bboxA: number[]; bboxB: number[] }> = [];
 		for (const el of elevations) {
+			azimuth = 0.7;
 			setView(el);
 			run.scene.visible = true;
 			impostor.mesh.visible = false;
@@ -144,8 +149,29 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 			const sa = stats(a), sb = stats(b);
 			views.push({ elevationDeg: el, iou: union ? inter / union : 0, areaA: sa.n, areaB: sb.n, bboxA: sa.bbox, bboxB: sb.bbox });
 		}
-		out.push({ config: cfg.name, views, mean: views.reduce((s, v) => s + v.iou, 0) / views.length });
+		const ious = views.map(v => v.iou);
+		out.push({ config: cfg.name, views, mean: ious.reduce((s, v) => s + v, 0) / ious.length, min: Math.min(...ious) });
 	}
+
+	// 环绕单独跑：同一材质配置下换 36 个方位
+	impostor.setOptions({ blend: true, parallax: 1, lit: false });
+	for (let k = 0; k < 36; k++) {
+		azimuth = (k / 36) * Math.PI * 2;
+		setView(20);
+		run.scene.visible = true;
+		impostor.mesh.visible = false;
+		for (const s2 of silhouettes) s2.mesh.material = s2.mat;
+		const a = mask();
+		for (const s2 of silhouettes) s2.mesh.material = s2.original;
+		run.scene.visible = false;
+		impostor.mesh.visible = true;
+		const b = mask();
+		let inter = 0, union = 0;
+		for (let i = 0; i < a.length; i++) { if (a[i] || b[i]) union++; if (a[i] && b[i]) inter++; }
+		orbitViews.push({ elevationDeg: 20, iou: union ? inter / union : 0, areaA: 0, areaB: 0, bboxA: [], bboxB: [] });
+	}
+	const orbitIous = orbitViews.map(v => v.iou);
+	out.push({ config: 'orbit36', views: orbitViews, mean: orbitIous.reduce((s, v) => s + v, 0) / 36, min: Math.min(...orbitIous) });
 
 	impostor.dispose();
 	rt.dispose();

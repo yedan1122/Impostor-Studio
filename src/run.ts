@@ -132,8 +132,14 @@ export async function runBakeScene(scene: THREE.Object3D, opts: RunOptions = {})
 	const raw = await bake(subject.root, o, subject.center, subject.radius, opts.onProgress);
 
 	unPremultiply(raw.albedo);
-	dilate(raw.albedo, raw.size, o.dilateColorPx, 3);
-	fillDepth(raw.normalDepth, raw.size, o.dilateDepthPx, raw.albedo);
+	// 空像素的深度先标成 1（= 无效哨兵），再由 fillDepth 从实心邻居补。
+	// 不清成 0：0 是球面正面的合法深度，视差会把背景当成实体拉进来。
+	const pxCount = raw.albedo.length / 4;
+	for (let i = 0; i < pxCount; i++) {
+		if (raw.albedo[i * 4 + 3] <= 0.004) raw.normalDepth[i * 4 + 3] = 1;
+	}
+	dilate(raw.albedo, raw.size, o.dilateColorPx, 3, o.grid);
+	fillDepth(raw.normalDepth, raw.size, o.dilateDepthPx, raw.albedo, o.grid);
 
 	const { packed, silhouette } = stripBounds(raw, o.stripAlpha);
 	const shares = areaShares(raw, packed, o.stripAlpha);

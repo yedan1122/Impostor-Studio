@@ -476,3 +476,34 @@ test("toRGBA8: exact sRGB for albedo RGB, linear for alpha and normalDepth", () 
 	assert.equal(out.length, px.length);
 	assert.ok(out instanceof Uint8Array);
 });
+
+
+test('fillDepth 不跨 cell 借深度', () => {
+	const size = 8;
+	const grid = 2;
+	const nd = new Float32Array(size * size * 4);
+	const alpha = new Float32Array(size * size * 4);
+	// 左格 (3,4) 放一个实心像素，深度 0.8；右格 (4,4) 是空的
+	const put = (x: number, y: number, a: number, depth: number) => {
+		const p = (y * size + x) * 4;
+		alpha[p + 3] = a;
+		nd[p + 3] = depth;
+	};
+	put(3, 4, 1, 0.8);
+	put(4, 4, 0, 1);
+	fillDepth(nd, size, 4, alpha, grid);
+	const right = nd[(4 * size + 4) * 4 + 3];
+	if (right === 0.8) throw new Error('右格借到了左格的深度');
+});
+
+test('dilate 不跨 cell 借颜色', () => {
+	const size = 8;
+	const grid = 2;
+	const px = new Float32Array(size * size * 4);
+	const p = (3 * size + 3) * 4;
+	px[p] = 0.9; px[p + 1] = 0.1; px[p + 2] = 0.2; px[p + 3] = 1;
+	const q = (4 * size + 3) * 4;
+	px[q + 3] = 0;
+	dilate(px, size, 4, 3, grid);
+	if (Math.abs(px[q] - 0.9) < 1e-6) throw new Error('右格借到了左格的颜色');
+});
