@@ -80,12 +80,21 @@
 
   /* ---------- bench ---------- */
   .bench {
+    position: relative;
     flex: 1 1 auto; display: grid;
     grid-template-columns: var(--rail, 260px) 6px minmax(0, 1fr) 6px var(--insp, 380px);
     gap: 0; padding: 20px; min-height: 420px;
   }
   .bench.insp-closed { grid-template-columns: var(--rail, 260px) 6px minmax(0, 1fr) 0 0; }
   .bench.insp-closed .inspector, .bench.insp-closed .grip-insp { display: none; }
+  .insp-tab {
+    display: none; position: absolute; right: -1px; top: 50%; transform: translateY(-50%);
+    writing-mode: vertical-rl; letter-spacing: .12em; padding: 10px 4px;
+    background: var(--panel); color: var(--accent); border: 1px solid var(--line); border-right: 0;
+    border-radius: 4px 0 0 4px; font: 11px/1 var(--mono); cursor: pointer; z-index: 3;
+  }
+  .insp-tab:hover { background: var(--panel-2); }
+  .bench.insp-closed .insp-tab { display: block; }
   .grip { cursor: col-resize; position: relative; }
   .grip::after {
     content: ""; position: absolute; inset: 0 2px; border-radius: 3px;
@@ -438,6 +447,7 @@
           <button data-toggle="full">完整卡片</button>
         </div>
         <span id="modeHint" class="mode-hint"></span>
+        <button id="inspToggle" class="btn ghost" aria-expanded="true" aria-controls="inspector">纹理检查器</button>
         <span class="spacer"></span>
         <button id="cancel" class="btn cancel-btn">取消</button>
         <button id="download" class="btn primary" disabled>下载资产包</button>
@@ -483,6 +493,8 @@
     </section>
 
     <div class="grip grip-insp" id="gripInsp" title="拖动调整检查器宽度"></div>
+
+    <button id="inspRestore" class="insp-tab" aria-controls="inspector" aria-expanded="false">纹理 ◀</button>
 
     <aside class="inspector" id="inspector">
       <div class="insp-head">

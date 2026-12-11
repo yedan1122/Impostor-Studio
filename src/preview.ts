@@ -40,6 +40,7 @@ export class Preview {
 	private impostor: ImpostorHandle | null = null;
 	private textures: THREE.Texture[] = [];
 	private albedoTex: THREE.DataTexture | null = null;
+	private hasLoaded = false;
 	private raf = 0;
 	private mode: PreviewMode = 'parallax';
 	private wire = false;
@@ -88,7 +89,7 @@ export class Preview {
 		this.camera.updateProjectionMatrix();
 	}
 
-	load(source: THREE.Object3D, spec: ImpostorSpec, albedoRgba: Uint8Array, normalRgba: Uint8Array, size: number) {
+	load(source: THREE.Object3D, spec: ImpostorSpec, albedoRgba: Uint8Array, normalRgba: Uint8Array, size: number, opts: { keepCamera?: boolean } = {}) {
 		this.clear();
 		this.source = source;
 		this.scene.add(source);
@@ -118,9 +119,13 @@ export class Preview {
 		this.grid = spec.grid;
 		this.centerV.copy(c);
 		this.dist = r * 2.6;
-		this.controls.target.copy(c).setY(c.y - r * 0.1);
-		this.camera.position.copy(c).add(new THREE.Vector3(r * 2.1, r * 1.15, r * 2.1));
-		this.camera.updateProjectionMatrix();
+		// 同一模型重烤：保留相机与观察中心，才能在同一角度比较改前改后
+		if (!opts.keepCamera || !this.hasLoaded) {
+			this.controls.target.copy(c).setY(c.y - r * 0.1);
+			this.camera.position.copy(c).add(new THREE.Vector3(r * 2.1, r * 1.15, r * 2.1));
+			this.camera.updateProjectionMatrix();
+		}
+		this.hasLoaded = true;
 		this.applyMode();
 	}
 
@@ -154,8 +159,8 @@ export class Preview {
 			for (const s of this.ghostSwaps) s.mesh.material = this.ghostMat;
 			this.source.visible = true;
 		} else {
+			// 只恢复材质，不清映射：关掉再开还得能半透明，映射留到下次 load 重建
 			for (const s of this.ghostSwaps) s.mesh.material = s.original;
-			this.ghostSwaps = [];
 			this.applyMode();
 		}
 	}

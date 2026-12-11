@@ -20,12 +20,37 @@ export interface RawBake {
 // guard: below it the RGB is not trustworthy (it was zeroed, or never written).
 const ALPHA_EPS = 0.004;
 
-/** 同一张图集里，格子边界不是数据边界。跨格借用颜色与深度会让邻视角污染当前帧。 */
-function sameCell(x0: number, y0: number, x1: number, y1: number, size: number, grid: number): boolean {
-	if (!grid || grid < 2) return true;
-	const cell = size / grid;
-	return Math.floor(x0 / cell) === Math.floor(x1 / cell) && Math.floor(y0 / cell) === Math.floor(y1 / cell);
+/**
+ * 逐格求最近实心像素。
+ * 先把整张图找最近再拒绝跨格是不完整的：隔壁种子更近时，本格本来可用的种子会被漏掉，
+ * 目标像素拿不到补齐（计划 7.2 的 CPU 反例）。这里按 cell 单独跑一次距离变换。
+ */
+function nearestPerCell(alphaAt: (pixel: number) => number, size: number, grid: number): { sx: Int32Array; sy: Int32Array } {
+	if (!grid || grid < 2) return jumpFlood(alphaAt, size);
+	const n = size * size;
+	const sx = new Int32Array(n).fill(-1);
+	const sy = new Int32Array(n).fill(-1);
+	const cell = Math.floor(size / grid);
+	for (let cy = 0; cy < grid; cy++) {
+		for (let cx = 0; cx < grid; cx++) {
+			const x0 = cx * cell;
+			const y0 = cy * cell;
+			const local = (l: number) => alphaAt((y0 + Math.floor(l / cell)) * size + (x0 + (l % cell)));
+			const { sx: lsx, sy: lsy } = jumpFlood(local, cell);
+			for (let ly = 0; ly < cell; ly++) {
+				for (let lx = 0; lx < cell; lx++) {
+					const li = ly * cell + lx;
+					if (lsx[li] < 0) continue;
+					const ai = (y0 + ly) * size + (x0 + lx);
+					sx[ai] = x0 + lsx[li];
+					sy[ai] = y0 + lsy[li];
+				}
+			}
+		}
+	}
+	return { sx, sy };
 }
+
 
 
 // The atlas stores 8 rows of 4-bit bounds per frame (two uint32 words).
@@ -136,7 +161,7 @@ function jumpFlood(alphaAt: (pixel: number) => number, size: number): { sx: Int3
 export function dilate(px: Float32Array, size: number, radiusPx: number, channels: 3 | 4, grid = 0): void {
 	if (!(radiusPx > 0) || size <= 0) return;
 	const n = size * size;
-	const { sx, sy } = jumpFlood((p) => px[p * 4 + 3], size);
+	const { sx, sy } = nearestPerCell((p) => px[p * 4 + 3], size, grid);
 	const r2 = radiusPx * radiusPx;
 	for (let p = 0; p < n; p++) {
 		if (px[p * 4 + 3] > ALPHA_EPS) continue; // solid stays
@@ -147,7 +172,6 @@ export function dilate(px: Float32Array, size: number, radiusPx: number, channel
 		const y = (p - x) / size;
 		const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
 		if (d2 > r2) continue;
-		if (!sameCell(x, y, cx, cy, size, grid)) continue;
 		const dst = p * 4;
 		const src = cy * size + cx;
 		px[dst] = px[src * 4];
@@ -171,7 +195,7 @@ export function fillDepth(nd: Float32Array, size: number, radiusPx: number, soli
 	const alphaAt = perPixel
 		? (p: number) => solidAlpha[p]
 		: (p: number) => solidAlpha[p * 4 + 3];
-	const { sx, sy } = jumpFlood(alphaAt, size);
+	const { sx, sy } = nearestPerCell(alphaAt, size, grid);
 	const n = size * size;
 	const r2 = radiusPx * radiusPx;
 	for (let p = 0; p < n; p++) {
@@ -183,7 +207,6 @@ export function fillDepth(nd: Float32Array, size: number, radiusPx: number, soli
 		const y = (p - x) / size;
 		const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
 		if (d2 > r2) continue;
-		if (!sameCell(x, y, cx, cy, size, grid)) continue;
 		nd[p * 4 + 3] = nd[(cy * size + cx) * 4 + 3];
 	}
 }

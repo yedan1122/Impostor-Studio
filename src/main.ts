@@ -81,6 +81,9 @@ let batch: BatchItem[] = [];
 type Channel = 'color' | 'coverage' | 'normal' | 'depth';
 const insp = { channel: 'color' as Channel, scope: 'frame' as 'frame' | 'atlas', zoom: 'fit' as 'fit' | '1' | '2', follow: true, locked: { i: 0, j: 0 }, checker: true };
 let dirty = false;
+let resultVersion = 0;
+let jobSeq = 0;
+let lastModelName: string | null = null;
 let baking = false;
 let abortRequested = false;
 
@@ -218,6 +221,7 @@ async function bake() {
 		setStatus(`这个组合要 ${(verdict.bakeBytes / 1048576).toFixed(0)} MB 显存。${verdict.reason}`, 'error');
 		return;
 	}
+	const job = ++jobSeq;
 	baking = true;
 	abortRequested = false;
 	setDirty(false);
@@ -226,6 +230,7 @@ async function bake() {
 		resetProgress();
 		setStage('parse');
 		setStatus(`解析 ${input.name}`, 'busy');
+		const bakeStart = performance.now();
 		let started = false;
 		// 用最近 12 帧的速度推 ETA。开头几帧含着色器编译，用全程平均会给出 46 秒这种假数字
 		const stamps: number[] = [];
@@ -243,11 +248,14 @@ async function bake() {
 				const rate = stamps.length > 1 ? (stamps[stamps.length - 1] - stamps[0]) / (stamps.length - 1) / 1000 : 0;
 				const etaText = stamps.length >= 3 && rate > 0 ? `剩余 ${(rate * (total - done)).toFixed(1)}s` : '估算中';
 				setProgress(done, total);
-				setStatus(`烘焙 ${done}/${total} · ${etaText}`, 'busy');
+				const elapsed = ((performance.now() - bakeStart) / 1000).toFixed(1);
+				setStatus(`烘焙 ${done}/${total} · ${etaText} · 已用 ${elapsed}s`, 'busy');
 			},
 		});
+		if (job !== jobSeq) return; // 过时作业：新作业已经接管
 		setStage('ready');
 		setStatus('装配图集与预览…', 'busy');
+		resultVersion++;
 		last = result;
 
 		const albedo8 = toRGBA8(result.raw.albedo, true);
@@ -256,7 +264,8 @@ async function bake() {
 		drawCanvas(canvases.albedo, albedo8, result.raw.size);
 		drawCanvas(canvases.normal, normal8, result.raw.size);
 
-		preview.load(result.scene, result.spec, albedo8, normal8, result.raw.size);
+		preview.load(result.scene, result.spec, albedo8, normal8, result.raw.size, { keepCamera: lastModelName === input.name });
+		lastModelName = input.name;
 		readRuntimeFromControls();
 		applyRuntime();
 		applyToggles();
@@ -301,12 +310,17 @@ async function openFiles(files: File[]) {
 	const siblings = files.filter(f => !models.includes(f));
 
 	if (models.length === 1) {
+		setStage('parse');
+		setStatus(`读取 ${models[0].name}`, 'busy');
+		const readStart = performance.now();
 		input = {
 			buffer: await models[0].arrayBuffer(),
 			format: models[0].name.split('.').pop()!.toLowerCase(),
 			siblings,
 			name: models[0].name,
 		};
+		if (abortRequested) { setStatus('已取消读取。', 'idle'); setStage('idle'); return; }
+		setStatus(`解析 ${models[0].name} · 读取 ${((performance.now() - readStart) / 1000).toFixed(1)}s`, 'busy');
 		drop.classList.add('armed');
 		fileRow.classList.add('on');
 		fileName.textContent = models[0].name;
@@ -692,7 +706,7 @@ function composeChannel(kind: 'albedo' | 'normal', channel: Channel): HTMLCanvas
 	return out;
 }
 
-let composed: { kind: 'albedo' | 'normal'; channel: Channel; canvas: HTMLCanvasElement } | null = null;
+let composed: { kind: 'albedo' | 'normal'; channel: Channel; version: number; canvas: HTMLCanvasElement } | null = null;
 
 function drawInspector() {
 	if (!last || !lastAtlases) { inspRead.textContent = '还没有烘焙结果。'; return; }
@@ -701,8 +715,8 @@ function drawInspector() {
 	const cell = size / grid;
 	const kind: 'albedo' | 'normal' = insp.channel === 'color' || insp.channel === 'coverage' ? 'albedo' : 'normal';
 
-	if (!composed || composed.kind !== kind || composed.channel !== insp.channel) {
-		composed = { kind, channel: insp.channel, canvas: composeChannel(kind, insp.channel) };
+	if (!composed || composed.kind !== kind || composed.channel !== insp.channel || composed.version !== resultVersion) {
+		composed = { kind, channel: insp.channel, version: resultVersion, canvas: composeChannel(kind, insp.channel) };
 	}
 
 	const frame = insp.follow ? (frameState?.nearest ?? { i: 0, j: 0 }) : insp.locked;
@@ -759,11 +773,33 @@ inspCanvas.addEventListener('mousemove', (e) => {
 	const rect = inspCanvas.getBoundingClientRect();
 	const px = Math.floor(((e.clientX - rect.left) / rect.width) * inspCanvas.width);
 	const py = Math.floor(((e.clientY - rect.top) / rect.height) * inspCanvas.height);
-	const data = inspCanvas.getContext('2d')!.getImageData(px, py, 1, 1).data;
-	inspRead.innerHTML = `<b>px (${px}, ${py})</b> · RGBA ${data[0]},${data[1]},${data[2]},${data[3]}`;
+	// 读原始图集，不用合成后的画布：法线/深度视图里 Alpha 是合成的 255，不是源数据
+	const grid = last.spec.grid;
+	const cell = last.raw.size / grid;
+	const kind = insp.channel === 'color' || insp.channel === 'coverage' ? 'albedo' : 'normal';
+	const src = kind === 'albedo' ? lastAtlases!.albedo : lastAtlases!.normal;
+	const frame = insp.follow ? (frameState?.nearest ?? { i: 0, j: 0 }) : insp.locked;
+	const ax = (insp.scope === 'atlas' ? 0 : frame.i * cell) + px;
+	const ay = (insp.scope === 'atlas' ? 0 : (grid - 1 - frame.j) * cell) + py;
+	const o = (ay * last.raw.size + ax) * 4;
+	inspRead.innerHTML = `<b>px (${px}, ${py})</b> · 源 RGBA ${src[o]},${src[o + 1]},${src[o + 2]},${src[o + 3]}`;
 });
 
-$<HTMLButtonElement>('inspClose').addEventListener('click', () => bench.classList.add('insp-closed'));
+function setInspectorOpen(on: boolean) {
+	bench.classList.toggle('insp-closed', !on);
+	$<HTMLButtonElement>('inspToggle').setAttribute('aria-expanded', String(on));
+	$<HTMLButtonElement>('inspRestore').setAttribute('aria-expanded', String(on));
+	$<HTMLButtonElement>('inspRestore').textContent = on ? '' : '纹理 ◀';
+	if (on) drawInspector();
+}
+$<HTMLButtonElement>('inspClose').addEventListener('click', () => setInspectorOpen(false));
+$<HTMLButtonElement>('inspToggle').addEventListener('click', () => setInspectorOpen(bench.classList.contains('insp-closed')));
+$<HTMLButtonElement>('inspRestore').addEventListener('click', () => setInspectorOpen(true));
+document.addEventListener('keydown', (e) => {
+	const el = document.activeElement;
+	const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+	if (!typing && (e.key === 'i' || e.key === 'I')) setInspectorOpen(bench.classList.contains('insp-closed'));
+});
 
 // 拖动分栏
 function bindGrip(el: HTMLElement, cssVar: string, min: number, max: number, invert = false) {
@@ -857,6 +893,7 @@ setDirty(false);
 		}
 		return { nonBg: hits / n, total: n };
 	},
+	cameraPos: () => (preview as unknown as { camera: { position: { toArray: () => number[] } } }).camera.position.toArray().map((v) => Number(v.toFixed(4))),
 	canvasSize: () => {
 		const host = document.getElementById('preview')!;
 		const c = host.querySelector(':scope > canvas')!;

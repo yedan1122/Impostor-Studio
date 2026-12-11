@@ -507,3 +507,32 @@ test('dilate 不跨 cell 借颜色', () => {
 	dilate(px, size, 4, 3, grid);
 	if (Math.abs(px[q] - 0.9) < 1e-6) throw new Error('右格借到了左格的颜色');
 });
+
+
+test('补齐：邻格种子更近时，本格目标仍拿到本格种子（计划 7.2 反例）', () => {
+	const size = 64, grid = 2;
+	const rgba = new Float32Array(size * size * 4);
+	const nd = new Float32Array(size * size * 4);
+	for (let i = 0; i < size * size; i++) nd[i * 4 + 3] = 1; // 初始无效深度
+	const put = (x: number, y: number, rgb: [number, number, number], depth: number) => {
+		const p = (y * size + x) * 4;
+		rgba[p] = rgb[0]; rgba[p + 1] = rgb[1]; rgba[p + 2] = rgb[2]; rgba[p + 3] = 1;
+		nd[p + 3] = depth;
+	};
+	put(27, 20, [0.2, 0.4, 0.8], 0.4);
+	const target = (20 * size + 31) * 4;   // 行 y=20，列 x=31
+	const read = () => [rgba[target], rgba[target + 1], rgba[target + 2], nd[target + 3]];
+
+	dilate(rgba, size, 8, 3, grid);
+	fillDepth(nd, size, 8, rgba, grid);
+	const withoutNeighbour = read();
+
+	// 加一个更近的邻格种子（距离 1），旧实现会让本格目标拿不到本格种子
+	put(32, 20, [1, 0, 0], 0.9);
+	dilate(rgba, size, 8, 3, grid);
+	fillDepth(nd, size, 8, rgba, grid);
+	const withNeighbour = read();
+
+	if (Math.abs(withoutNeighbour[0] - 0.2) > 1e-6) throw new Error(`本格补齐失败：${withoutNeighbour}`);
+	if (withNeighbour.join(',') !== withoutNeighbour.join(',')) throw new Error(`邻格种子影响了本格：${withoutNeighbour} → ${withNeighbour}`);
+});

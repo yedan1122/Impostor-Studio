@@ -149,7 +149,27 @@ const run = await withPage(
 			return { colorPx, covPx, zoomW: Math.round(zoomW), canvasW, before, after };
 		})()`);
 
-		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
+		// 检查器收起后必须能找回
+		const restore = await evaluate(`(async () => {
+			document.getElementById('inspClose').click();
+			await new Promise(r => setTimeout(r, 150));
+			const closed = document.getElementById('bench').classList.contains('insp-closed');
+			const tabVisible = getComputedStyle(document.getElementById('inspRestore')).display !== 'none';
+			document.getElementById('inspRestore').click();
+			await new Promise(r => setTimeout(r, 150));
+			const reopened = !document.getElementById('bench').classList.contains('insp-closed');
+			return { closed, tabVisible, reopened };
+		})()`);
+
+		// 同模型重烤保留相机
+		const camera = await evaluate(`(async () => {
+			const before = window.__impostor.cameraPos();
+			document.getElementById('apply').click();
+			await new Promise(r => setTimeout(r, 9000));
+			return { before, after: window.__impostor.cameraPos() };
+		})()`);
+
+		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
 	},
 );
 
@@ -187,6 +207,8 @@ const checks = [
 	['切换通道改变画面', run.inspector.covPx.sum !== run.inspector.colorPx.sum, `${run.inspector.colorPx.sum} → ${run.inspector.covPx.sum}`],
 	['100% 时 1 texel = 1 屏幕像素', Math.abs(run.inspector.zoomW - run.inspector.canvasW) <= 1, `${run.inspector.zoomW} vs ${run.inspector.canvasW}`],
 	['锁定检查帧后转相机不改读数', run.inspector.before === run.inspector.after, run.inspector.before.slice(0, 24)],
+	['检查器收起后有恢复入口', run.restore.closed && run.restore.tabVisible && run.restore.reopened, JSON.stringify(run.restore)],
+	['同模型重烤保留相机', run.camera.before.join(',') === run.camera.after.join(','), `${run.camera.before.join(',')} → ${run.camera.after.join(',')}`],
 ];
 
 let failed = 0;
