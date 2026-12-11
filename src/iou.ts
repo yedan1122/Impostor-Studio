@@ -8,9 +8,10 @@ import { toTexture } from './preview.ts';
 
 export interface IouResult {
 	config: string;
-	views: Array<{ elevationDeg: number; iou: number; areaA: number; areaB: number; bboxA: number[]; bboxB: number[] }>;
+	views: Array<{ elevationDeg: number; iou: number; areaA: number; areaB: number; bboxA: number[]; bboxB: number[]; fragments: number }>;
 	mean: number;
 	min: number;
+	fragments: number;
 }
 
 const RES = 256;
@@ -20,19 +21,22 @@ export interface MeasureOptions {
 	cutout?: number;
 	dilateDepthPx?: number;
 	dilateColorPx?: number;
+	format?: string;
+	mips?: boolean;
 }
 
 export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {}): Promise<IouResult[]> {
 	const elevations = opts.elevations ?? [8, 22, 36, 50, 68];
 	const cutout = opts.cutout ?? 0.4;
 	const run = await runBake(buffer, {
+		format: opts.format ?? 'glb',
 		unitScaleMode: 'off', grid: 8, cellPx: 256, rows: 8, capturePadding: 1.0,
 		dilateDepthPx: opts.dilateDepthPx ?? 40, dilateColorPx: opts.dilateColorPx ?? 16,
 	});
 
 	const albedo8 = toRGBA8(run.raw.albedo, true);
 	const normal8 = toRGBA8(run.raw.normalDepth, false);
-	const albedoTex = toTexture(albedo8, run.raw.size, true);
+	const albedoTex = toTexture(albedo8, run.raw.size, true, { mips: opts.mips !== false, aniso: 8 });
 	const normalTex = toTexture(normal8, run.raw.size, false);
 
 	const canvas = document.createElement('canvas');
@@ -91,6 +95,32 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 		return a;
 	};
 
+		// 源模型没有的孤立片段：impostor 有、网格没有，且连通块面积 >= 4。
+		// 这是报告里"悬空假片"的可量化版本，均值 IoU 看不出来。
+		const countFragments = (mesh: Uint8Array, imp: Uint8Array): number => {
+			const seen = new Uint8Array(mesh.length);
+			let blobs = 0;
+			for (let i = 0; i < mesh.length; i++) {
+				if (mesh[i] || !imp[i] || seen[i]) continue;
+				let size = 0;
+				const stack = [i];
+				seen[i] = 1;
+				while (stack.length) {
+					const p = stack.pop()!;
+					size++;
+					const x = p % RES, y = (p - x) / RES;
+					for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+						const nx = x + dx, ny = y + dy;
+						if (nx < 0 || ny < 0 || nx >= RES || ny >= RES) continue;
+						const q = ny * RES + nx;
+						if (!seen[q] && !mesh[q] && imp[q]) { seen[q] = 1; stack.push(q); }
+					}
+				}
+				if (size >= 4) blobs++;
+			}
+			return blobs;
+		};
+
 	let azimuth = 0.7;
 	const setView = (elevationDeg: number) => {
 		const el = (elevationDeg * Math.PI) / 180;
@@ -147,10 +177,10 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 				return { n, bbox: [x0, y0, x1, y1] };
 			};
 			const sa = stats(a), sb = stats(b);
-			views.push({ elevationDeg: el, iou: union ? inter / union : 0, areaA: sa.n, areaB: sb.n, bboxA: sa.bbox, bboxB: sb.bbox });
+			views.push({ elevationDeg: el, iou: union ? inter / union : 0, areaA: sa.n, areaB: sb.n, bboxA: sa.bbox, bboxB: sb.bbox, fragments: countFragments(a, b) });
 		}
 		const ious = views.map(v => v.iou);
-		out.push({ config: cfg.name, views, mean: ious.reduce((s, v) => s + v, 0) / ious.length, min: Math.min(...ious) });
+		out.push({ config: cfg.name, views, mean: ious.reduce((s, v) => s + v, 0) / ious.length, min: Math.min(...ious), fragments: views.reduce((s, v) => s + v.fragments, 0) });
 	}
 
 	// 环绕单独跑：同一材质配置下换 36 个方位
@@ -168,10 +198,10 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 		const b = mask();
 		let inter = 0, union = 0;
 		for (let i = 0; i < a.length; i++) { if (a[i] || b[i]) union++; if (a[i] && b[i]) inter++; }
-		orbitViews.push({ elevationDeg: 20, iou: union ? inter / union : 0, areaA: 0, areaB: 0, bboxA: [], bboxB: [] });
+		orbitViews.push({ elevationDeg: 20, iou: union ? inter / union : 0, areaA: 0, areaB: 0, bboxA: [], bboxB: [], fragments: countFragments(a, b) });
 	}
 	const orbitIous = orbitViews.map(v => v.iou);
-	out.push({ config: 'orbit36', views: orbitViews, mean: orbitIous.reduce((s, v) => s + v, 0) / 36, min: Math.min(...orbitIous) });
+	out.push({ config: 'orbit36', views: orbitViews, mean: orbitIous.reduce((s, v) => s + v, 0) / 36, min: Math.min(...orbitIous), fragments: orbitViews.reduce((s, v) => s + v.fragments, 0) });
 
 	impostor.dispose();
 	rt.dispose();
@@ -186,5 +216,6 @@ declare global {
 window.__measureIoU = async (url: string, opts?: unknown) => {
 	const res = await fetch(url);
 	if (!res.ok) throw new Error(`拉不到 ${url}`);
-	return measureIoU(await res.arrayBuffer(), (opts ?? {}) as MeasureOptions);
+	const ext = url.split('.').pop()?.toLowerCase() ?? 'glb';
+	return measureIoU(await res.arrayBuffer(), { ...(opts as MeasureOptions ?? {}), format: ext });
 };

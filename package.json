@@ -24,7 +24,8 @@
     "measure": "node scripts/measure.mjs",
     "verify:preview": "node scripts/verify-preview.mjs",
     "verify:full": "npm run verify:golden && npm run verify:iou && npm run verify:export && npm run verify:params && npm run verify:preview && npm run verify:textures && npm run verify:formats && npm run verify:queue && npm run verify:fbx",
-    "smoke": "node scripts/smoke.mjs --mode=success"
+    "smoke": "node scripts/smoke.mjs --mode=success",
+    "verify:teapot": "node scripts/verify-teapot.mjs"
   },
   "keywords": [],
   "author": "",

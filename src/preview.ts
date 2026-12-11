@@ -39,6 +39,7 @@ export class Preview {
 	private source: THREE.Object3D | null = null;
 	private impostor: ImpostorHandle | null = null;
 	private textures: THREE.Texture[] = [];
+	private albedoTex: THREE.DataTexture | null = null;
 	private raf = 0;
 	private mode: PreviewMode = 'parallax';
 	private wire = false;
@@ -97,6 +98,7 @@ export class Preview {
 		const albedoTex = toTexture(albedoRgba, size, true, { mips: true, aniso: 8 });
 		const normalTex = toTexture(normalRgba, size, false);
 		this.textures.push(albedoTex, normalTex);
+		this.albedoTex = albedoTex;
 
 		this.impostor = createImpostor(spec, albedoTex, normalTex, { lit: true, wire: this.wire });
 		this.scene.add(this.impostor.mesh);
@@ -126,6 +128,13 @@ export class Preview {
 	setWire(on: boolean) {
 		this.wire = on;
 		this.impostor?.setOptions({ wire: on });
+	}
+
+	/** 诊断：albedo 用不用 mipmap。关掉可分离"缩小采样串格"与几何问题。 */
+	setMips(on: boolean) {
+		if (!this.albedoTex) return;
+		this.albedoTex.minFilter = on ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+		this.albedoTex.needsUpdate = true;
 	}
 
 	/** 诊断：整张卡片 vs 裁切条带，用来分离几何覆盖问题。 */

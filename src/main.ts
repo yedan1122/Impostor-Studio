@@ -45,6 +45,7 @@ const inspScopeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#
 const inspZoomBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#inspZoom button'));
 const inspFollow = $<HTMLButtonElement>('inspFollow');
 const inspChecker = $<HTMLInputElement>('inspChecker');
+const inspMips = $<HTMLInputElement>('inspMips');
 const downloadBtn = $<HTMLButtonElement>('download');
 const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-mode]'));
 const toggleBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-toggle]'));
@@ -752,6 +753,7 @@ inspFollow.addEventListener('click', () => {
 	drawInspector();
 });
 inspChecker.addEventListener('change', () => { insp.checker = inspChecker.checked; syncInspectorButtons(); });
+inspMips.addEventListener('change', () => preview.setMips(inspMips.checked));
 inspCanvas.addEventListener('mousemove', (e) => {
 	if (!last) return;
 	const rect = inspCanvas.getBoundingClientRect();
@@ -806,6 +808,7 @@ setDirty(false);
 	},
 	runtimeState: () => ({ view: runtime.view, blend: runtime.blend, parallax: runtime.parallax, cutout: runtime.cutout, fullCard: toggles.full }),
 	setToggle: (key: 'wire' | 'ghost' | 'full', on: boolean) => { toggles[key] = on; applyToggles(); },
+	setMips: (on: boolean) => preview.setMips(on),
 	debugScene: () => (preview as unknown as { scene: unknown }).scene,
 	lookFrom: (i: number, j: number) => { preview.lookFrom(i, j); },
 	// 测试钩子：一次改完参数并显式提交，等价于用户点「应用并重烤」

@@ -229,6 +229,12 @@
   .insp-bar .segmented { flex: 1; }
   .insp-bar .segmented button { flex: 1; padding: 5px 0; }
   .insp-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+  .insp-ruler {
+    display: flex; justify-content: space-between; margin: 0 10px; padding: 4px 2px 2px;
+    font: 9px/1 var(--mono); color: var(--ink-3);
+    border-bottom: 1px solid var(--line-soft);
+    background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 10%);
+  }
   .insp-canvas-wrap {
     flex: 1; min-height: 120px; overflow: auto; margin: 0 10px;
     border: 1px solid var(--line); border-radius: 8px; background: #0e1116;
@@ -506,6 +512,10 @@
       <div class="insp-bar">
         <button id="inspFollow" class="btn ghost on">跟随视角</button>
         <label class="insp-check"><input type="checkbox" id="inspChecker" checked /> 棋盘底</label>
+        <label class="insp-check"><input type="checkbox" id="inspMips" checked /> Mip</label>
+      </div>
+      <div class="insp-ruler" id="inspRuler">
+        <span>0</span><span>0.25</span><span>0.5</span><span>0.75</span><span>1</span>
       </div>
       <div class="insp-canvas-wrap" id="inspWrap"><canvas id="inspCanvas" width="256" height="256"></canvas></div>
       <div class="insp-read" id="inspRead">烤一次之后，这里显示所选通道。</div>
