@@ -31,7 +31,7 @@ Contrast: body `--ink` on `--bg` is 15.6:1; `--ink-2` is 8.4:1; `--ink-3` on `--
 
 ## Space and shape
 
-4px base. Panels pad 16, groups separate 20, sections 28. Radius 10 panels, 8 controls, 999 pills. Hairline 1px `--line`.
+4px base. Panels pad 16, groups separate 20, sections 28. Radius 4 panels, 3 buttons, 2 canvases, 999 only for status dots. No pills as controls. Hairline 1px `--line`.
 
 ## Depth
 
@@ -40,6 +40,8 @@ One shadow: `0 18px 40px rgba(0,0,0,.45)`, only on the stage. Focus ring: 2px `-
 ## Motion
 
 One authored moment: the stage border and shadow settle in 260ms `cubic-bezier(.16,1,.3,1)` when a bake finishes. Progress bar width transitions 120ms linear. Nothing else animates.
+
+Segmented controls are underline tabs (2px accent bottom border), never filled pills. The octahedral frame navigator is the one signature graphic: 64 cells laid out as a diamond by (i−j, i+j−7), active cells outlined by blend weight.
 
 ## Browser surfaces
 

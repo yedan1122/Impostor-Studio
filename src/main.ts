@@ -33,6 +33,7 @@ const miniAlbedo = $<HTMLCanvasElement>('miniAlbedo');
 const miniNormal = $<HTMLCanvasElement>('miniNormal');
 const mapAlbedo = $<HTMLCanvasElement>('mapAlbedo');
 const mapNormal = $<HTMLCanvasElement>('mapNormal');
+const weightsEl = $<HTMLDivElement>('weights');
 const bench = $<HTMLDivElement>('bench');
 const inspector = $<HTMLDivElement>('inspector');
 const inspCanvas = $<HTMLCanvasElement>('inspCanvas');
@@ -517,6 +518,40 @@ async function downloadBatch() {
 let frameState: { grid: number; cells: Array<{ i: number; j: number; w: number }>; nearest: { i: number; j: number } } | null = null;
 
 /** 把当前帧画到右下角两张缩略图上：底图是全图集，描边是正在用的格子，透明度即权重。 */
+/**
+ * 八面体帧导航：把 8×8 的视角索引摆成菱形。
+ * 这是这套工具唯一值得记住的图形语言——索引空间本身就是菱形（i+j 与 i-j），
+ * 不是装饰，换个摆放方式就读不出"第几帧在哪个方向"。
+ */
+function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: number, active: Array<{ i: number; j: number; w: number }>) {
+	const S = canvas.width;
+	const ctx = canvas.getContext('2d')!;
+	ctx.clearRect(0, 0, S, S);
+	ctx.save();
+	ctx.translate(S / 2, S / 2);
+	const step = S / (grid * 2);
+	const cell = src.width / grid;
+	for (let j = 0; j < grid; j++) {
+		for (let i = 0; i < grid; i++) {
+			const x = (i - j) * step;
+			const y = (i + j - (grid - 1)) * step;
+			ctx.save();
+			ctx.translate(x, y);
+			ctx.rotate(Math.PI / 4);
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(src, i * cell, (grid - 1 - j) * cell, cell, cell, -step * 0.78, -step * 0.78, step * 1.56, step * 1.56);
+			const w = active.find(c => c.i === i && c.j === j)?.w ?? 0;
+			if (w > 0.02) {
+				ctx.strokeStyle = `rgba(240,162,74,${(0.35 + 0.65 * w).toFixed(3)})`;
+				ctx.lineWidth = w > 0.5 ? 1.6 : 0.8;
+				ctx.strokeRect(-step * 0.78, -step * 0.78, step * 1.56, step * 1.56);
+			}
+			ctx.restore();
+		}
+	}
+	ctx.restore();
+}
+
 function paintFrames() {
 	if (!frameState || !last) return;
 	const grid = frameState.grid;
@@ -524,34 +559,35 @@ function paintFrames() {
 	const cellPx = size / grid;
 	const n = frameState.nearest;
 	const topRow = grid - 1 - n.j;
+	const active = frameState.cells;
 
-	for (const [big, map, src] of [[miniAlbedo, mapAlbedo, canvases.albedo], [miniNormal, mapNormal, canvases.normal]] as const) {
-		// 大图：把当前帧（最近的 cell）铺满，256px 原像素，看得清
-		const bctx = big.getContext('2d')!;
-		bctx.clearRect(0, 0, big.width, big.height);
-		bctx.imageSmoothingEnabled = false;
-		bctx.drawImage(src, n.i * cellPx, topRow * cellPx, cellPx, cellPx, 0, 0, big.width, big.height);
+	drawDiamond(miniAlbedo, canvases.albedo, grid, active);
+	drawDiamond(miniNormal, canvases.normal, grid, active);
 
-		// 小图：整张图集，标出正在用的 2 到 3 帧，透明度即权重
+	// 定位图：整张图集，标出正在用的格子
+	for (const [map, src] of [[mapAlbedo, canvases.albedo], [mapNormal, canvases.normal]] as const) {
 		const mctx = map.getContext('2d')!;
 		mctx.clearRect(0, 0, map.width, map.height);
 		mctx.imageSmoothingEnabled = false;
 		mctx.drawImage(src, 0, 0, map.width, map.height);
-		for (const c of frameState.cells) {
+		for (const c of active) {
 			if (c.w < 0.02) continue;
 			const w = map.width / grid;
-			const x = c.i * w;
-			const y = (grid - 1 - c.j) * w;
-			mctx.strokeStyle = `rgba(240,162,74,${(0.25 + 0.75 * c.w).toFixed(3)})`;
-			mctx.lineWidth = c.w > 0.5 ? 2 : 1;
-			mctx.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
-			mctx.fillStyle = `rgba(240,162,74,${(0.05 + 0.1 * c.w).toFixed(3)})`;
-			mctx.fillRect(x, y, w, w);
+			mctx.strokeStyle = `rgba(240,162,74,${(0.3 + 0.7 * c.w).toFixed(3)})`;
+			mctx.lineWidth = 1;
+			mctx.strokeRect(c.i * w + 0.5, (grid - 1 - c.j) * w + 0.5, w - 1, w - 1);
 		}
 	}
-	const used = frameState.cells.filter(c => c.w >= 0.02);
+
+	// 权重条：A/B/C 三帧的编号与占比
+	const used = active.filter(c => c.w >= 0.02).sort((a, b) => b.w - a.w);
+	weightsEl.innerHTML = used.map((c, k) => {
+		const pct = Math.round(c.w * 100);
+		return `<div class="wrow${k === 0 ? ' on' : ''}"><span>${String.fromCharCode(65 + k)}</span><span>(${c.i},${c.j})</span><span class="bar"><i style="width:${pct}%"></i></span><span>${c.w.toFixed(2)}</span></div>`;
+	}).join('');
+
 	frameInfo.textContent = used.length > 1
-		? `(${n.i},${n.j}) · ${used.length} 帧 · ${used.map(c => c.w.toFixed(2)).join('/')}`
+		? `(${n.i},${n.j}) · ${used.length} 帧`
 		: `(${n.i},${n.j}) · 第 ${n.j * grid + n.i} 帧`;
 }
 

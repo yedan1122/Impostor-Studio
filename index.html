@@ -98,7 +98,7 @@
   .stage { padding: 0 4px; }
   .rail { display: flex; flex-direction: column; gap: 20px; min-height: 0; overflow: auto; padding-right: 4px; }
 
-  .group { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .group { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
   .group-head {
     display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
     padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
@@ -149,7 +149,7 @@
   /* buttons */
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 3px; border: 1px solid var(--line);
     background: var(--panel-2); color: var(--ink); font: 13px/1 inherit; cursor: pointer;
     transition: border-color .15s, background .15s, color .15s;
   }
@@ -162,20 +162,21 @@
   /* ---------- stage ---------- */
   .stage { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .stage-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
+  .segmented { display: inline-flex; padding: 0; gap: 0; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
   .segmented button {
     border: 0; background: transparent; color: var(--ink-2);
-    padding: 6px 12px; border-radius: 6px; font: 12px/1 inherit; cursor: pointer;
-    transition: background .15s, color .15s;
+    padding: 7px 14px; border-radius: 0; font: 12px/1 inherit; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+    transition: color .15s, border-color .15s;
   }
   .segmented button:hover { color: var(--ink); }
-  .segmented button.on { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(240,162,74,.35); }
+  .segmented button.on { background: transparent; color: var(--accent); border-bottom-color: var(--accent); }
   .spacer { flex: 1; }
   .mode-hint { font: 11px/1 var(--mono); color: var(--ink-3); }
 
   .viewport {
     position: relative; flex: 1; min-height: 320px; border: 1px solid var(--line);
-    border-radius: 12px; overflow: hidden; background: #0e1116;
+    border-radius: 4px; overflow: hidden; background: #0e1116;
     box-shadow: 0 18px 40px rgba(0,0,0,.45);
     transition: border-color .26s var(--ease), box-shadow .26s var(--ease);
   }
@@ -212,18 +213,18 @@
   /* ---------- 纹理检查器（非模态右栏） ---------- */
   .inspector {
     display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+    border: 1px solid var(--line); border-radius: 4px; background: var(--panel); overflow: hidden;
   }
   .insp-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
   .insp-head span:first-child { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
   .insp-head .mono { font: 11px/1 var(--mono); color: var(--ink-2); margin-left: auto; }
-  .insp-tabs { display: flex; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); }
+  .insp-tabs { display: flex; gap: 0; padding: 0 10px; border-bottom: 1px solid var(--line-soft); }
   .insp-tabs button {
-    flex: 1; border: 1px solid transparent; background: transparent; color: var(--ink-2);
-    padding: 6px 0; border-radius: 6px; font: 12px/1 inherit; cursor: pointer;
+    flex: 1; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink-2);
+    padding: 9px 0; border-radius: 0; font: 12px/1 inherit; cursor: pointer; margin-bottom: -1px;
   }
   .insp-tabs button:hover { color: var(--ink); background: var(--panel-2); }
-  .insp-tabs button.on { color: var(--accent); background: var(--panel-2); border-color: rgba(240,162,74,.35); }
+  .insp-tabs button.on { color: var(--accent); background: transparent; border-bottom-color: var(--accent); }
   .insp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
   .insp-bar .segmented { flex: 1; }
   .insp-bar .segmented button { flex: 1; padding: 5px 0; }
@@ -244,8 +245,8 @@
   /* ---------- 帧面板（贴在 3D 视口右下角） ---------- */
   .frames {
     position: absolute; right: 12px; bottom: 12px; z-index: 2;
-    display: flex; flex-direction: column; gap: 8px; padding: 10px;
-    background: rgba(11,13,16,.78); border: 1px solid var(--line); border-radius: 10px;
+    display: flex; flex-direction: column; gap: 6px; padding: 10px;
+    background: rgba(11,13,16,.82); border: 1px solid var(--line); border-radius: 4px;
     backdrop-filter: blur(8px);
   }
   .frames.off { display: none; }
@@ -254,17 +255,19 @@
   .frames-head .mono { font: 11px/1 var(--mono); color: var(--accent); }
   .frames-body { display: flex; gap: 12px; }
   .frames figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
-  .frame-view { position: relative; width: 136px; height: 136px; }
+  .frame-view { position: relative; }
   .frames canvas {
     display: block; border-radius: 6px; background: #0e1116; border: 1px solid var(--line);
     image-rendering: pixelated; cursor: zoom-in;
   }
-  .frames canvas.big { width: 136px; height: 136px; }
-  .frames canvas.map {
-    position: absolute; right: 4px; bottom: 4px; width: 56px; height: 56px;
-    border-color: rgba(240,162,74,.35); background: rgba(11,13,16,.85);
-    box-shadow: 0 4px 12px rgba(0,0,0,.5);
-  }
+  .frames canvas.big { width: 128px; height: 128px; border-radius: 2px; }
+  .frames canvas.map { width: 56px; height: 56px; border-radius: 2px; opacity: .55; }
+  .frames .maps { display: flex; gap: 8px; justify-content: space-between; }
+  .weights { display: flex; flex-direction: column; gap: 3px; }
+  .weights .wrow { display: grid; grid-template-columns: 34px 46px 1fr; align-items: center; gap: 6px; font: 10px/1 var(--mono); color: var(--ink-3); }
+  .weights .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .weights .bar i { display: block; height: 100%; background: var(--accent); }
+  .weights .wrow.on { color: var(--accent); }
   .frames canvas:hover { border-color: rgba(240,162,74,.55); }
   .frames figcaption { font: 10px/1 var(--mono); color: var(--ink-3); text-align: center; }
   @media (max-width: 900px) { .frames { display: none; } }
@@ -449,19 +452,18 @@
           <div class="frames-head"><span>当前帧</span><span class="mono" id="frameInfo">—</span></div>
           <div class="frames-body">
             <figure>
-              <div class="frame-view">
-                <canvas id="miniAlbedo" class="big" width="256" height="256"></canvas>
-                <canvas id="mapAlbedo" class="map" width="256" height="256"></canvas>
-              </div>
-              <figcaption>albedo · 当前帧</figcaption>
+              <canvas id="miniAlbedo" class="big" width="128" height="128"></canvas>
+              <figcaption>albedo</figcaption>
             </figure>
             <figure>
-              <div class="frame-view">
-                <canvas id="miniNormal" class="big" width="256" height="256"></canvas>
-                <canvas id="mapNormal" class="map" width="256" height="256"></canvas>
-              </div>
-              <figcaption>normal · 当前帧</figcaption>
+              <canvas id="miniNormal" class="big" width="128" height="128"></canvas>
+              <figcaption>normal</figcaption>
             </figure>
+          </div>
+          <div class="weights" id="weights"></div>
+          <div class="maps">
+            <canvas id="mapAlbedo" class="map" width="256" height="256"></canvas>
+            <canvas id="mapNormal" class="map" width="256" height="256"></canvas>
           </div>
         </div>
         <div id="hud" class="hud off">

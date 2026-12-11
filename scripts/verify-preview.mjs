@@ -172,7 +172,7 @@ const checks = [
 	['应用后进入烘焙，可取消', run.cancelled.midStage === 'bake' && /已取消/.test(run.cancelled.status) && run.cancelled.stage === 'idle', `${run.cancelled.midStage} → ${run.cancelled.status.slice(0, 8)}`],
 	['烘焙中显示 ETA', run.cancelled.etaSeen === true, run.cancelled.midStatus.slice(0, 26)],
 	['帧面板贴在视口内', run.atlas.overflow === 0, `${run.atlas.overflow}px`],
-	['大图画出当前帧', run.atlas.drawn > 5000, String(run.atlas.drawn)],
+	['帧导航画出 64 格菱形', run.atlas.drawn > 1500, String(run.atlas.drawn)],
 	['定位图画出整张图集', run.atlas.mapped > 2000, String(run.atlas.mapped)],
 	['面板不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
