@@ -80,9 +80,22 @@
 
   /* ---------- bench ---------- */
   .bench {
-    flex: 1 1 auto; display: grid; grid-template-columns: 296px minmax(0, 1fr);
-    gap: 20px; padding: 20px; min-height: 420px;
+    flex: 1 1 auto; display: grid;
+    grid-template-columns: var(--rail, 260px) 6px minmax(0, 1fr) 6px var(--insp, 380px);
+    gap: 0; padding: 20px; min-height: 420px;
   }
+  .bench.insp-closed { grid-template-columns: var(--rail, 260px) 6px minmax(0, 1fr) 0 0; }
+  .bench.insp-closed .inspector, .bench.insp-closed .grip-insp { display: none; }
+  .grip { cursor: col-resize; position: relative; }
+  .grip::after {
+    content: ""; position: absolute; inset: 0 2px; border-radius: 3px;
+    background: transparent; transition: background .15s;
+  }
+  .grip:hover::after, .grip.drag::after { background: rgba(240,162,74,.35); }
+  .grip-rail { margin-right: 8px; }
+  .grip-insp { margin-left: 8px; }
+  .rail { padding-right: 8px; }
+  .stage { padding: 0 4px; }
   .rail { display: flex; flex-direction: column; gap: 20px; min-height: 0; overflow: auto; padding-right: 4px; }
 
   .group { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -158,6 +171,7 @@
   .segmented button:hover { color: var(--ink); }
   .segmented button.on { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(240,162,74,.35); }
   .spacer { flex: 1; }
+  .mode-hint { font: 11px/1 var(--mono); color: var(--ink-3); }
 
   .viewport {
     position: relative; flex: 1; min-height: 320px; border: 1px solid var(--line);
@@ -194,6 +208,38 @@
   .chip b { color: var(--ink); font-weight: 500; }
   .chip.accent b { color: var(--accent); }
   .hud.off { display: none; }
+
+  /* ---------- 纹理检查器（非模态右栏） ---------- */
+  .inspector {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+  }
+  .insp-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+  .insp-head span:first-child { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+  .insp-head .mono { font: 11px/1 var(--mono); color: var(--ink-2); margin-left: auto; }
+  .insp-tabs { display: flex; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); }
+  .insp-tabs button {
+    flex: 1; border: 1px solid transparent; background: transparent; color: var(--ink-2);
+    padding: 6px 0; border-radius: 6px; font: 12px/1 inherit; cursor: pointer;
+  }
+  .insp-tabs button:hover { color: var(--ink); background: var(--panel-2); }
+  .insp-tabs button.on { color: var(--accent); background: var(--panel-2); border-color: rgba(240,162,74,.35); }
+  .insp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+  .insp-bar .segmented { flex: 1; }
+  .insp-bar .segmented button { flex: 1; padding: 5px 0; }
+  .insp-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+  .insp-canvas-wrap {
+    flex: 1; min-height: 120px; overflow: auto; margin: 0 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: #0e1116;
+    background-image: linear-gradient(45deg, #14181d 25%, transparent 25%, transparent 75%, #14181d 75%),
+                      linear-gradient(45deg, #14181d 25%, transparent 25%, transparent 75%, #14181d 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px;
+    display: grid; place-items: center;
+  }
+  .insp-canvas-wrap.plain { background-image: none; background: #0e1116; }
+  .insp-canvas-wrap canvas { display: block; image-rendering: pixelated; }
+  .insp-read { padding: 8px 12px 10px; font: 11px/1.5 var(--mono); color: var(--ink-3); border-top: 1px solid var(--line-soft); }
+  .insp-read b { color: var(--ink-2); font-weight: 500; }
 
   /* ---------- 帧面板（贴在 3D 视口右下角） ---------- */
   .frames {
@@ -307,7 +353,7 @@
     </div>
   </header>
 
-  <div class="bench">
+  <div class="bench" id="bench">
     <aside class="rail">
       <section class="group">
         <div class="group-head"><span>输入</span><span class="mono" id="fileName">未选择</span></div>
@@ -343,7 +389,7 @@
         <div class="group-body">
           <div class="field"><label for="grid">视角网格</label><select id="grid"><option>4</option><option selected>8</option><option>16</option></select></div>
           <div class="field"><label for="cell">每帧像素</label><select id="cell"><option>128</option><option selected>256</option><option>512</option></select></div>
-          <div class="field"><label for="rows">条带行数</label><select id="rows"><option>4</option><option selected>8</option><option>16</option></select></div>
+          <div class="field"><label for="rows">条带行数</label><select id="rows"><option>4</option><option selected>8</option></select></div>
         </div>
         <div class="apply-bar" id="applyBar">
           <span>参数已改，画面仍是旧的</span>
@@ -367,6 +413,8 @@
       <button id="advToggle" class="btn ghost" aria-expanded="false" aria-controls="runtimeBody">高级参数</button>
     </aside>
 
+    <div class="grip grip-rail" id="gripRail" title="拖动调整左栏宽度"></div>
+
     <section class="stage">
       <div class="stage-bar">
         <div class="segmented" role="group" aria-label="渲染模式">
@@ -378,7 +426,9 @@
         <div class="segmented" role="group" aria-label="检查">
           <button data-toggle="wire">线框</button>
           <button data-toggle="ghost">源模型</button>
+          <button data-toggle="full">完整卡片</button>
         </div>
+        <span id="modeHint" class="mode-hint"></span>
         <span class="spacer"></span>
         <button id="cancel" class="btn cancel-btn">取消</button>
         <button id="download" class="btn primary" disabled>下载资产包</button>
@@ -423,6 +473,41 @@
         </div>
       </div>
     </section>
+
+    <div class="grip grip-insp" id="gripInsp" title="拖动调整检查器宽度"></div>
+
+    <aside class="inspector" id="inspector">
+      <div class="insp-head">
+        <span>纹理检查器</span>
+        <span class="mono" id="inspMeta">—</span>
+        <button class="btn ghost" id="inspClose">收起</button>
+      </div>
+      <div class="insp-tabs" id="inspTabs">
+        <button data-channel="color" class="on">颜色</button>
+        <button data-channel="coverage">覆盖率</button>
+        <button data-channel="normal">法线</button>
+        <button data-channel="depth">深度</button>
+      </div>
+      <div class="insp-bar">
+        <div class="segmented" id="inspScope">
+          <button data-scope="frame" class="on">当前帧</button>
+          <button data-scope="atlas">图集</button>
+        </div>
+      </div>
+      <div class="insp-bar">
+        <div class="segmented" id="inspZoom">
+          <button data-zoom="fit" class="on">适应</button>
+          <button data-zoom="1">100%</button>
+          <button data-zoom="2">200%</button>
+        </div>
+      </div>
+      <div class="insp-bar">
+        <button id="inspFollow" class="btn ghost on">跟随视角</button>
+        <label class="insp-check"><input type="checkbox" id="inspChecker" checked /> 棋盘底</label>
+      </div>
+      <div class="insp-canvas-wrap" id="inspWrap"><canvas id="inspCanvas" width="256" height="256"></canvas></div>
+      <div class="insp-read" id="inspRead">烤一次之后，这里显示所选通道。</div>
+    </aside>
   </div>
 
   <div hidden>

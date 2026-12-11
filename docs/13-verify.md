@@ -95,6 +95,10 @@ node scripts/verify-golden.mjs --subject C:/Users/yedan/kvy-ref/CommonTree_1.glb
 
 教训是验收要覆盖设备的缩放。只测 dpr 1 等于没测。
 
+## 断言条数写进报告
+
+`verify:preview` 现在有 30 条断言，报告标题会打印条数。加这条是因为踩过一次：我用脚本批量插入断言，`String.replace` 没匹配上，脚本照样退出 0，报告照样写 PASS。看上去全绿，实际一条都没加。条数写进报告之后，少一条就能看见。
+
 ## 浏览器生命周期
 
 所有无头浏览器只走一条路径，`scripts/lib/browser.mjs`。四条规矩。

@@ -9,9 +9,14 @@ let out;
 try {
 out = await withPage(
 	// 10 个模型跑一遍要两分钟左右，默认 180 秒太紧
-	{ entry: '/index.html', ready: 'typeof window.__impostor === "object"', timeoutMs: 420000, evalTimeoutMs: 400000 },
+	{ entry: '/index.html', ready: 'typeof window.__impostor === "object"', timeoutMs: 600000, evalTimeoutMs: 580000 },
 	async ({ evaluate, errors }) => {
 		const res = await evaluate(`(async () => {
+			// 用 4x128 跑批量：队列验的是顺序、内存、完成率，不是填充率。
+			// 8x256 下立方体每帧铺满整张卡，64 帧要 15 秒，十个就超时。
+			const g = document.getElementById('grid'); g.value = '4'; g.dispatchEvent(new Event('change'));
+			const c = document.getElementById('cell'); c.value = '128'; c.dispatchEvent(new Event('change'));
+			await new Promise(r => setTimeout(r, 100));
 			const mem = () => (performance.memory ? performance.memory.usedJSHeapSize : 0);
 			const before = mem();
 			const buf = await (await fetch('/artifacts/fixtures/cube.obj')).arrayBuffer();

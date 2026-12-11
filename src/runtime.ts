@@ -8,6 +8,7 @@ export interface RuntimeOptions {
 	parallax?: 0 | 1 | 2; // 0 = 平面查表，1/2 = 视差迭代步数
 	cutout?: number;      // 运行时 alphaTest
 	wire?: boolean;       // 画出条带边界
+	fullCard?: boolean;   // 诊断：不裁条带
 	lit?: boolean;        // 是否用图集法线做一点方向光
 }
 
@@ -26,6 +27,7 @@ uniform sampler2D uBounds;
 uniform sampler2D uSil;
 uniform float uRadius;
 uniform float uBlend;
+uniform float uNoCut;
 uniform mat4 uInvModel;
 uniform int uGrid;
 uniform int uRows;
@@ -122,7 +124,9 @@ void main() {
 	float margin = 1.0 / 32.0;
 	float xL = left.x - margin;
 	float xR = right.y + margin;
-	float x = (xL > xR) ? 0.5 : clamp(mix(xL, xR, side), 0.0, 1.0);
+	// 诊断用：uNoCut=1 时保留整张卡片，用来判断异常是几何覆盖还是采样
+	float xCut = (xL > xR) ? 0.5 : clamp(mix(xL, xR, side), 0.0, 1.0);
+	float x = uNoCut > 0.5 ? side : xCut;
 
 	vec3 P = rightC * ((x * 2.0 - 1.0) * uRadius) + upC * ((ys * 2.0 - 1.0) * uRadius);
 
@@ -384,6 +388,7 @@ export function createImpostor(
 			uRadius: { value: radius },
 			uCutout: { value: opts.cutout ?? 0.4 },
 			uBlend: { value: opts.blend === false ? 0 : 1 },
+			uNoCut: { value: opts.fullCard ? 1 : 0 },
 			uParallaxOn: { value: (opts.parallax ?? 1) > 0 ? 1 : 0 },
 			uSteps: { value: Math.min(2, Math.max(1, opts.parallax ?? 1)) },
 			uLit: { value: opts.lit === false ? 0 : 1 },
@@ -437,6 +442,7 @@ export function createImpostor(
 			}
 			if (o.lit !== undefined) material.uniforms.uLit.value = o.lit ? 1 : 0;
 			if (o.wire !== undefined) wireMesh.visible = o.wire;
+			if (o.fullCard !== undefined) material.uniforms.uNoCut.value = o.fullCard ? 1 : 0;
 		},
 		dispose() {
 			(material.uniforms.uBounds.value as THREE.DataTexture).dispose();

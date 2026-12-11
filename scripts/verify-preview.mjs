@@ -99,7 +99,57 @@ const run = await withPage(
 			return { overflow: Math.round(Math.max(0, box.right - host.right)), open, before, after, drawn, mapped, panel: [Math.round(panel.width), Math.round(panel.height)] };
 		})()`);
 
-		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
+		// 档位与真实 uniform 必须一致
+		const modes = await evaluate(`(async () => {
+			const out = {};
+			for (const m of ['strips', 'blend', 'parallax']) {
+				document.querySelector('[data-mode="' + m + '"]').click();
+				await new Promise(r => setTimeout(r, 120));
+				out[m] = window.__impostor.runtimeState();
+			}
+			return out;
+		})()`);
+
+		// 拖裁剪阈值不能清掉待重烤状态
+		const dirtyKept = await evaluate(`(async () => {
+			const s = document.getElementById('grid'); s.value = '4'; s.dispatchEvent(new Event('change'));
+			await new Promise(r => setTimeout(r, 150));
+			const cut = document.getElementById('cutout');
+			for (const v of ['0.35', '0.5', '0.45']) { cut.value = v; cut.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 80)); }
+			return { bar: getComputedStyle(document.getElementById('applyBar')).display, applyDisabled: document.getElementById('apply').disabled };
+		})()`);
+
+		const rowsOptions = await evaluate(`Array.from(document.getElementById('rows').options).map(o => o.value)`);
+
+		const fullCard = await evaluate(`(async () => {
+			window.__impostor.setToggle('full', true);
+			await new Promise(r => setTimeout(r, 150));
+			return window.__impostor.runtimeState();
+		})()`);
+
+		const inspector = await evaluate(`(async () => {
+			const c = document.getElementById('inspCanvas');
+			const drawn = () => { const d = c.getContext('2d').getImageData(0,0,c.width,c.height).data; let n=0, sum=0; for (let i=0;i<d.length;i+=4) { if (d[i+3]>8) n++; sum += d[i] + d[i+1]*3 + d[i+2]*7; } return { n, sum }; };
+			const colorPx = drawn();
+			document.querySelector('#inspTabs [data-channel="coverage"]').click();
+			await new Promise(r => setTimeout(r, 150));
+			const covPx = drawn();
+			document.querySelector('#inspZoom [data-zoom="1"]').click();
+			await new Promise(r => setTimeout(r, 150));
+			const zoomW = c.getBoundingClientRect().width;
+			const canvasW = c.width;
+			document.querySelector('#inspZoom [data-zoom="fit"]').click();
+			document.querySelector('#inspTabs [data-channel="color"]').click();
+			await new Promise(r => setTimeout(r, 120));
+			const before = document.getElementById('inspRead').textContent;
+			document.getElementById('inspFollow').click();
+			window.__impostor.lookFrom(0, 7);
+			await new Promise(r => setTimeout(r, 400));
+			const after = document.getElementById('inspRead').textContent;
+			return { colorPx, covPx, zoomW: Math.round(zoomW), canvasW, before, after };
+		})()`);
+
+		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
 	},
 );
 
@@ -112,7 +162,7 @@ const checks = [
 	['dpr 2：画布铺满容器', fit(run.size2), `${run.size2.css.join('×')} vs ${run.size2.host.join('×')}`],
 	['dpr 2：缓冲 = CSS × dpr', scaled(run.size2), `${run.size2.buffer.join('×')}`],
 	['四个模式开关在', run.controls.modes === 4, String(run.controls.modes)],
-	['两个检查开关在', run.controls.toggles === 2, String(run.controls.toggles)],
+	['三个检查开关在', run.controls.toggles === 3, String(run.controls.toggles)],
 	['预览里有内容（非背景 > 5%）', run.stats.nonBg > 0.05, (run.stats.nonBg * 100).toFixed(1) + '%'],
 	['线框是 LineSegments 且有 rows×4×2 个顶点', run.wireObjects.segs === 1 && run.wireObjects.verts === 64, JSON.stringify(run.wireObjects)],
 	['线框切换有可见变化', run.diffWire === true, run.diffWire ? '不同' : '相同'],
@@ -127,10 +177,20 @@ const checks = [
 	['面板不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
 	['点缩略图打开细节视图', run.atlas.open === true, String(run.atlas.open)],
+	['条带档 = 最近帧无视差', run.modes.strips.blend === false && run.modes.strips.parallax === 0, JSON.stringify(run.modes.strips)],
+	['混合档 = 三帧无视差', run.modes.blend.blend === true && run.modes.blend.parallax === 0, JSON.stringify(run.modes.blend)],
+	['视差档 = 三帧单步', run.modes.parallax.blend === true && run.modes.parallax.parallax === 1, JSON.stringify(run.modes.parallax)],
+	['拖阈值不清脏状态', run.dirtyKept.bar === 'flex' && run.dirtyKept.applyDisabled === false, JSON.stringify(run.dirtyKept)],
+	['行数只剩 4 与 8', run.rowsOptions.length === 2 && !run.rowsOptions.includes('16'), run.rowsOptions.join(',')],
+	['完整卡片开关进入运行时状态', run.fullCard.fullCard === true, String(run.fullCard.fullCard)],
+	['检查器画出内容', run.inspector.colorPx.n > 10000, String(run.inspector.colorPx.n)],
+	['切换通道改变画面', run.inspector.covPx.sum !== run.inspector.colorPx.sum, `${run.inspector.colorPx.sum} → ${run.inspector.covPx.sum}`],
+	['100% 时 1 texel = 1 屏幕像素', Math.abs(run.inspector.zoomW - run.inspector.canvasW) <= 1, `${run.inspector.zoomW} vs ${run.inspector.canvasW}`],
+	['锁定检查帧后转相机不改读数', run.inspector.before === run.inspector.after, run.inspector.before.slice(0, 24)],
 ];
 
 let failed = 0;
-const lines = ['# 预览面板\n', '| 检查 | 实测 | 结果 |', '|---|---|---|'];
+const lines = ['# 预览面板\n', `共 ${checks.length} 条检查\n`, '| 检查 | 实测 | 结果 |', '|---|---|---|'];
 for (const [name, ok, actual] of checks) {
 	if (!ok) failed++;
 	lines.push(`| ${name} | ${actual} | ${ok ? 'PASS' : 'FAIL'} |`);

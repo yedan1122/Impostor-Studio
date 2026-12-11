@@ -128,6 +128,11 @@ export class Preview {
 		this.impostor?.setOptions({ wire: on });
 	}
 
+	/** 诊断：整张卡片 vs 裁切条带，用来分离几何覆盖问题。 */
+	setFullCard(on: boolean) {
+		this.impostor?.setOptions({ fullCard: on });
+	}
+
 	/** 源模型幽灵：半透明叠在原位，用来看 impostor 与网格对不对得上。 */
 	setGhost(on: boolean) {
 		this.ghost = on;

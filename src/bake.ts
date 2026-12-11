@@ -75,8 +75,18 @@ interface Swap {
 	original: THREE.Material | THREE.Material[];
 }
 
-/** 让出主线程一次。烘焙循环原来是同步的，29 秒里浏览器连一帧都画不出来，进度条、取消、ETA 全部失效。 */
-const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+/**
+ * 让出主线程一次。烘焙循环原来是同步的，29 秒里浏览器连一帧都画不出来，进度条、取消、ETA 全部失效。
+ * 不能用 setTimeout(0)：后台标签页会把定时器钳到 1 秒，一次烘焙就从 5 秒变成几分钟。
+ * MessageChannel 的 postMessage 是宏任务，不参与定时器节流。
+ */
+const yieldChannel = new MessageChannel();
+const yieldQueue: Array<() => void> = [];
+yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
+const yieldToUi = () => new Promise<void>(resolve => {
+	yieldQueue.push(resolve);
+	yieldChannel.port2.postMessage(0);
+});
 
 export async function bake(
 	root: THREE.Object3D,
