@@ -185,7 +185,8 @@
 
   .viewport {
     position: relative; flex: 1; min-height: 320px; border: 1px solid var(--line);
-    border-radius: 4px; overflow: hidden; background: #0e1116;
+    border-radius: 4px; overflow: hidden;
+    background: radial-gradient(120% 90% at 50% 28%, #1b242c 0%, #141a21 42%, #0a0e12 100%);
     box-shadow: 0 18px 40px rgba(0,0,0,.45);
     transition: border-color .26s var(--ease), box-shadow .26s var(--ease);
   }
@@ -285,7 +286,17 @@
   .weights .wrow.on { color: var(--accent); }
   .frames canvas:hover { border-color: rgba(240,162,74,.55); }
   .frames figcaption { font: 10px/1 var(--mono); color: var(--ink-3); text-align: center; }
-  @media (max-width: 900px) { .frames { display: none; } }
+  .scale-btns { display: inline-flex; gap: 2px; margin-left: 8px; }
+  .scale-btns button {
+    border: 1px solid var(--line); background: transparent; color: var(--ink-3);
+    font: 9px/1 var(--mono); padding: 3px 4px; border-radius: 2px; cursor: pointer;
+  }
+  .scale-btns button.on { color: var(--accent); border-color: rgba(240,162,74,.5); }
+  .frames-resize {
+    position: absolute; right: 0; bottom: 0; width: 14px; height: 14px;
+    cursor: nwse-resize; background:
+      linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 60%, transparent 60%, transparent 70%, var(--line) 70%, var(--line) 80%, transparent 80%);
+  }
 
   /* 参数脏状态 */
   .apply-bar {
@@ -332,23 +343,6 @@
   .cancel-btn { display: none; }
   .stage-bar.busy .cancel-btn { display: inline-flex; }
 
-  /* 细节视图 */
-  dialog#atlasDialog {
-    width: min(1040px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: 12px;
-    background: var(--panel); color: var(--ink);
-  }
-  dialog#atlasDialog::backdrop { background: rgba(4,6,9,.72); backdrop-filter: blur(3px); }
-  .dlg-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
-  .dlg-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
-  .dlg-head .meta { font: 11px/1 var(--mono); color: var(--ink-3); }
-  .dlg-head .btn { margin-left: auto; }
-  .dlg-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px; }
-  .dlg-atlas { position: relative; border: 1px solid var(--line); border-radius: 8px; background: #0e1116; }
-  .dlg-atlas canvas { display: block; width: 100%; height: auto; cursor: crosshair; }
-  .dlg-side { display: flex; flex-direction: column; gap: 10px; }
-  .dlg-side canvas { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 6px; background: #0e1116; }
-  .dlg-side p { margin: 0; font: 11px/1.5 var(--mono); color: var(--ink-3); }
-  @media (max-width: 900px) { .dlg-body { grid-template-columns: minmax(0, 1fr); } .frames { display: none; } }
 
   /* ---------- status line ---------- */
   .status-line {
@@ -370,6 +364,8 @@
     .stage { order: 1; }
     .rack { grid-template-columns: minmax(0, 1fr); }
     .viewport { min-height: 300px; }
+    .frames { right: 8px; bottom: 8px; padding: 8px; }
+    .frames figcaption { display: none; }
     .slab .art { height: 132px; }
     select, .btn, .segmented button { min-height: 40px; }
   }
@@ -465,6 +461,7 @@
           <button data-toggle="wire">线框</button>
           <button data-toggle="ghost">源模型</button>
           <button data-toggle="full">完整卡片</button>
+          <button data-toggle="grid" class="on">网格</button>
         </div>
         <span id="modeHint" class="mode-hint"></span>
         <button id="inspToggle" class="btn ghost" aria-expanded="true" aria-controls="inspector">纹理检查器</button>
@@ -497,7 +494,15 @@
         <div id="skeleton" class="skeleton"><i></i><span id="skeletonText">解析模型…</span></div>
         <div id="bar" class="progress"><i id="barFill"></i></div>
         <div id="frames" class="frames off">
-          <div class="frames-head"><span>当前帧</span><span class="mono" id="frameInfo">—</span></div>
+          <div class="frames-head">
+            <span>视角图集 / 帧权重</span>
+            <span class="mono" id="frameInfo">—</span>
+            <span class="scale-btns" id="hudScale">
+              <button data-scale="1" class="on">1×</button>
+              <button data-scale="1.5">1.5×</button>
+              <button data-scale="2">2×</button>
+            </span>
+          </div>
           <div class="frames-body">
             <figure>
               <canvas id="miniAlbedo" class="big" width="128" height="128"></canvas>
@@ -509,6 +514,7 @@
             </figure>
           </div>
           <div class="weights" id="weights"></div>
+          <div class="frames-resize" id="framesResize" title="拖动缩放，双击复位"></div>
           <div class="maps">
             <canvas id="mapAlbedo" class="map" width="256" height="256"></canvas>
             <canvas id="mapNormal" class="map" width="256" height="256"></canvas>
@@ -573,20 +579,7 @@
 
   <div class="status-line" id="status" data-state="idle" aria-live="polite">空闲。拖入一个模型开始。</div>
 
-  <dialog id="atlasDialog">
-    <div class="dlg-head">
-      <h2>图集细节</h2>
-      <span class="meta" id="dlgMeta">—</span>
-      <button class="btn ghost" id="dlgClose">关闭</button>
-    </div>
-    <div class="dlg-body">
-      <div class="dlg-atlas"><canvas id="atlasBig" width="1024" height="1024"></canvas></div>
-      <div class="dlg-side">
-        <canvas id="cellView" width="256" height="256"></canvas>
-        <p id="cellInfo">点左侧任意格子，看单帧的原始像素。</p>
-      </div>
-    </div>
-  </dialog>
+
 
   <script type="module" src="/src/main.ts"></script>
 </body>

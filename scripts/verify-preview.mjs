@@ -47,7 +47,7 @@ const run = await withPage(
 		const wireObjects = await evaluate(`(() => {
 			let segs = 0, verts = 0, meshes = 0;
 			window.__impostor.debugScene().traverse(o => {
-				if (o.type === 'LineSegments') { segs++; verts = o.geometry.attributes.position.count; }
+				if (o.name === '__wire') { segs++; verts = o.geometry.attributes.position.count; }
 				else if (o.isMesh) meshes++;
 			});
 			return { segs, verts, meshes };
@@ -85,25 +85,50 @@ const run = await withPage(
 			return { midStage, midStatus, etaSeen, taskPhase, taskFill, cancelNote, status: document.getElementById('status').textContent, stage: document.getElementById('preview').dataset.stage };
 		})()`);
 
+
+		let atlasLock = null;
 		const atlas = await evaluate(`(async () => {
 			const c = document.getElementById('miniAlbedo');
 			const box = c.getBoundingClientRect();
 			const host = document.getElementById('frames').getBoundingClientRect();
+			const panel = document.getElementById('frames').getBoundingClientRect();
 			const before = window.__impostor.frameInfo();
 			window.__impostor.lookFrom(0, 7);
 			await new Promise(r => setTimeout(r, 400));
 			const after = window.__impostor.frameInfo();
 			const drawn = window.__impostor.minisDrawn();
 			const mapped = window.__impostor.mapDrawn();
-			const panel = document.getElementById('frames').getBoundingClientRect();
-			c.click();
-			await new Promise(r => setTimeout(r, 200));
-			const open = document.getElementById('atlasDialog').open;
-			document.getElementById('dlgClose').click();
-			return { overflow: Math.round(Math.max(0, box.right - host.right)), open, before, after, drawn, mapped, panel: [Math.round(panel.width), Math.round(panel.height)] };
+			return { overflow: Math.round(Math.max(0, box.right - host.right)), before, after, drawn, mapped,
+				panel: [Math.round(panel.width), Math.round(panel.height)], cw: c.width, rectW: Math.round(box.width) };
 		})()`);
 
-		// 档位与真实 uniform 必须一致
+		// 用真实输入事件点导航格（合成事件在长序列里偶发不触发，改用 CDP 输入）
+		{
+			// 现场取 rect：权重行数变化会让面板高度变，缓存的 rect 会点偏
+			const rect = await evaluate('(() => { const b = document.getElementById("miniAlbedo").getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()');
+			const px = rect.x + (await evaluate('(() => { const c = document.getElementById("miniAlbedo"); return (c.width / 2 - 7 * (c.width / (window.__impostor.lastResult().spec.grid * 2))) / c.width; })()')) * rect.w;
+			const py = rect.y + 0.5 * rect.h;
+			await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: px, y: py, button: 'left', clickCount: 1 });
+			await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: px, y: py, button: 'left', clickCount: 1 });
+			await new Promise(r => setTimeout(r, 250));
+			const el = await evaluate(`(() => { const b = document.getElementById('miniAlbedo').getBoundingClientRect(); const x = b.left + 8 / 128 * b.width; const y = b.top + 0.5 * b.height; const e = document.elementFromPoint(x, y); return { tag: e?.tagName, id: e?.id }; })()`);
+			atlasLock = await evaluate('({ locked: document.getElementById("inspFollow").textContent, read: document.getElementById("inspRead").textContent })');
+			atlasLock.hit = el;
+		}
+
+		const ground = await evaluate(`(async () => {
+			const find = () => { let n = null; window.__impostor.debugScene().traverse(o => { if (o.name === '__grid') n = o; }); return n; };
+			const g = find();
+			let segs = 0;
+			g?.traverse(o => { if (o.isLineSegments) segs++; });
+			window.__impostor.setToggle('grid', false);
+			await new Promise(r => setTimeout(r, 120));
+			const hidden = !g.visible;
+			window.__impostor.setToggle('grid', true);
+			await new Promise(r => setTimeout(r, 120));
+			return { found: !!g, segs, hidden };
+		})()`);
+
 		const modes = await evaluate(`(async () => {
 			const out = {};
 			for (const m of ['strips', 'blend', 'parallax']) {
@@ -189,7 +214,7 @@ const run = await withPage(
 			};
 		})()`);
 
-		return { size1, size2, controls, stats, errorsTotal: errors.length, errorsBeforeFailure, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, failure, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
+		return { size1, size2, controls, stats, errorsTotal: errors.length, errorsBeforeFailure, firstError: (errors[0] ?? '').split('\n')[0], wireObjects, atlasLock, ground, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, failure, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
 	},
 );
 
@@ -202,12 +227,12 @@ const checks = [
 	['dpr 2：画布铺满容器', fit(run.size2), `${run.size2.css.join('×')} vs ${run.size2.host.join('×')}`],
 	['dpr 2：缓冲 = CSS × dpr', scaled(run.size2), `${run.size2.buffer.join('×')}`],
 	['四个模式开关在', run.controls.modes === 4, String(run.controls.modes)],
-	['三个检查开关在', run.controls.toggles === 3, String(run.controls.toggles)],
+	['四个检查开关在', run.controls.toggles === 4, String(run.controls.toggles)],
 	['预览里有内容（非背景 > 5%）', run.stats.nonBg > 0.05, (run.stats.nonBg * 100).toFixed(1) + '%'],
 	['线框是 LineSegments 且有 rows×4×2 个顶点', run.wireObjects.segs === 1 && run.wireObjects.verts === 64, JSON.stringify(run.wireObjects)],
 	['线框切换有可见变化', run.diffWire === true, run.diffWire ? '不同' : '相同'],
 	['源模型切换有可见变化', run.diffGhost === true, run.diffGhost ? '不同' : '相同'],
-	['除失败探针外无控制台错误', run.errorsTotal - run.errorsBeforeFailure === 1, `新增 ${run.errorsTotal - run.errorsBeforeFailure} 条（预期 1 条解析报错）`],
+	['除失败探针外无控制台错误', run.errorsTotal - run.errorsBeforeFailure === 1, `新增 ${run.errorsTotal - run.errorsBeforeFailure} 条：${run.firstError.slice(0, 100)}`],
 	['昂贵参数只标脏，不自动重烤', run.dirty.bar === 'flex' && run.dirty.grid === run.dirty.before && run.dirty.applyDisabled === false, JSON.stringify(run.dirty)],
 	['应用后进入烘焙，可取消', run.cancelled.midStage === 'bake' && /已取消/.test(run.cancelled.status) && run.cancelled.stage === 'idle', `${run.cancelled.midStage} → ${run.cancelled.status.slice(0, 8)}`],
 	['烘焙中显示 ETA', run.cancelled.etaSeen === true, run.cancelled.midStatus.slice(0, 26)],
@@ -216,7 +241,8 @@ const checks = [
 	['定位图画出整张图集', run.atlas.mapped > 2000, String(run.atlas.mapped)],
 	['面板不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
-	['点缩略图打开细节视图', run.atlas.open === true, String(run.atlas.open)],
+	['点导航格子锁定检查器', /锁定/.test(run.atlasLock.locked) && /cell \(0, 7\)/.test(run.atlasLock.read), JSON.stringify(run.atlasLock)],
+	['地面是世界网格不是圆盘，可开关', run.ground.found && run.ground.segs >= 2 && run.ground.hidden, JSON.stringify(run.ground)],
 	['条带档 = 最近帧无视差', run.modes.strips.blend === false && run.modes.strips.parallax === 0, JSON.stringify(run.modes.strips)],
 	['混合档 = 三帧无视差', run.modes.blend.blend === true && run.modes.blend.parallax === 0, JSON.stringify(run.modes.blend)],
 	['视差档 = 三帧单步', run.modes.parallax.blend === true && run.modes.parallax.parallax === 1, JSON.stringify(run.modes.parallax)],

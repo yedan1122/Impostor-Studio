@@ -41,6 +41,7 @@ export class Preview {
 	private textures: THREE.Texture[] = [];
 	private albedoTex: THREE.DataTexture | null = null;
 	private hasLoaded = false;
+	private ground: { group: THREE.Object3D; axes: THREE.LineSegments | null } | null = null;
 	private raf = 0;
 	private mode: PreviewMode = 'parallax';
 	private wire = false;
@@ -62,9 +63,8 @@ export class Preview {
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(container.clientWidth || 640, container.clientHeight || 480, true);
 		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+		this.renderer.setClearAlpha(0);
 		container.appendChild(this.renderer.domElement);
-
-		this.scene.background = new THREE.Color(0x14181d);
 		this.camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.01, 1000);
 		this.controls = new OrbitControls(this.camera, this.renderer.domElement);
 		this.controls.enableDamping = true;
@@ -107,14 +107,11 @@ export class Preview {
 
 		const c = new THREE.Vector3().fromArray(spec.center);
 		const r = spec.radius;
-		const ground = new THREE.Mesh(
-			new THREE.CircleGeometry(r * 4, 48),
-			new THREE.MeshStandardMaterial({ color: 0x2b3138, roughness: 1 }),
-		);
-		ground.rotation.x = -Math.PI / 2;
-		ground.position.y = c.y - r;
-		ground.name = '__ground';
-		this.scene.add(ground);
+		// 世界网格替代圆盘：跟随相机透视，被模型正确遮挡，远处淡出
+		const grid = this.buildGrid(r, c.y - r);
+		grid.name = '__grid';
+		this.scene.add(grid);
+		this.ground = { group: grid, axes: grid.getObjectByName('__axes') as THREE.LineSegments | null };
 
 		this.grid = spec.grid;
 		this.centerV.copy(c);
@@ -133,6 +130,65 @@ export class Preview {
 	setWire(on: boolean) {
 		this.wire = on;
 		this.impostor?.setOptions({ wire: on });
+	}
+
+	/**
+	 * 世界网格：主线 + 次线，顶点色随距离淡到背景，避免边缘出现摩尔纹。
+	 * 轴线单独一层，方便单独关掉。
+	 */
+	private buildGrid(radius: number, y: number): THREE.Object3D {
+		const span = radius * 6;
+		const step = radius * 0.5;
+		const group = new THREE.Group();
+		group.position.y = y;
+
+		const minor: number[] = [];
+		const minorColors: number[] = [];
+		const major: number[] = [];
+		const majorColors: number[] = [];
+		const bg = new THREE.Color(0x0e1116);
+
+		for (let i = -span; i <= span + 1e-6; i += step) {
+			const isMajor = Math.abs(i) < 1e-6 || Math.abs(Math.abs(i) - Math.round(Math.abs(i))) < 1e-6;
+			const target = isMajor ? major : minor;
+			const colors = isMajor ? majorColors : minorColors;
+			const alpha = isMajor ? 0.55 : 0.28;
+			const base = new THREE.Color(isMajor ? 0x39434f : 0x242c36);
+			for (const [a, b] of [[[-span, i], [span, i]], [[i, -span], [i, span]]] as const) {
+				for (const [x, z] of [a, b]) {
+					target.push(x, 0, z);
+					const t = Math.min(1, Math.abs(x) / span + Math.abs(z) / span);
+					const c = base.clone().lerp(bg, Math.min(1, t * 1.1));
+					colors.push(c.r, c.g, c.b, alpha * (1 - t * 0.85));
+				}
+			}
+		}
+
+		const make = (pos: number[], col: number[], opacity: number) => {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+			g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+			const m = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity, depthWrite: false });
+			return new THREE.LineSegments(g, m);
+		};
+		group.add(make(minor, minorColors, 0.8));
+		group.add(make(major, majorColors, 1));
+
+		const axisGeo = new THREE.BufferGeometry();
+		axisGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+			-span, 0.001, 0, span, 0.001, 0,
+			0, 0.001, -span, 0, 0.001, span,
+		], 3));
+		const axis = new THREE.LineSegments(axisGeo, new THREE.LineBasicMaterial({ color: 0xf0a24a, transparent: true, opacity: 0.25, depthWrite: false }));
+		axis.name = '__axes';
+		group.add(axis);
+		return group;
+	}
+
+	/** 网格与轴线开关，纯辅助层，不进烘焙与导出。 */
+	setGrid(on: boolean) {
+		if (!this.ground) return;
+		this.ground.group.visible = on;
 	}
 
 	/** 诊断：albedo 用不用 mipmap。关掉可分离"缩小采样串格"与几何问题。 */
@@ -250,8 +306,9 @@ export class Preview {
 		if (this.impostor) { this.scene.remove(this.impostor.mesh); this.scene.remove(this.impostor.wireMesh); this.impostor.dispose(); }
 		for (const t of this.textures) t.dispose();
 		this.textures = [];
-		const ground = this.scene.getObjectByName('__ground');
-		if (ground) this.scene.remove(ground);
+		const grid = this.scene.getObjectByName('__grid');
+		if (grid) this.scene.remove(grid);
+		this.ground = null;
 		this.source = null;
 		this.impostor = null;
 	}

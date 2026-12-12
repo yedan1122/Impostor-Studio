@@ -447,6 +447,7 @@ export function createImpostor(
 	});
 	// 必须用 LineSegments。用 Mesh 会把 64 个顶点拼成三角形，画出来是一堆乱片
 	const wireMesh = new THREE.LineSegments(createWireGeometry(radius, spec.rows), wireMaterial);
+	wireMesh.name = '__wire';
 	wireMesh.position.fromArray(spec.center);
 	wireMesh.frustumCulled = false;
 	wireMesh.visible = opts.wire === true;

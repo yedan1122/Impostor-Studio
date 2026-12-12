@@ -34,6 +34,8 @@ const miniNormal = $<HTMLCanvasElement>('miniNormal');
 const mapAlbedo = $<HTMLCanvasElement>('mapAlbedo');
 const mapNormal = $<HTMLCanvasElement>('mapNormal');
 const weightsEl = $<HTMLDivElement>('weights');
+const hudScaleBar = $<HTMLSpanElement>('hudScale');
+const framesResize = $<HTMLDivElement>('framesResize');
 const bench = $<HTMLDivElement>('bench');
 const inspector = $<HTMLDivElement>('inspector');
 const inspCanvas = $<HTMLCanvasElement>('inspCanvas');
@@ -74,11 +76,7 @@ const stageBar = document.querySelector('.stage-bar') as HTMLDivElement;
 const skeletonText = $<HTMLSpanElement>('skeletonText');
 const advToggle = $<HTMLButtonElement>('advToggle');
 const runtimeBody = $<HTMLDivElement>('runtimeBody');
-const dlg = $<HTMLDialogElement>('atlasDialog');
-const atlasBig = $<HTMLCanvasElement>('atlasBig');
-const cellView = $<HTMLCanvasElement>('cellView');
-const cellInfo = $<HTMLParagraphElement>('cellInfo');
-const dlgMeta = $<HTMLSpanElement>('dlgMeta');
+
 const canvases = { albedo: $<HTMLCanvasElement>('albedo'), normal: $<HTMLCanvasElement>('normal') };
 
 const preview = new Preview(previewHost);
@@ -98,7 +96,7 @@ let baking = false;
 let abortRequested = false;
 
 const MODEL_EXT = ['glb', 'gltf', 'fbx', 'obj'];
-const toggles = { wire: false, ghost: false, full: false };
+const toggles = { wire: false, ghost: false, full: false, grid: true };
 
 /** 唯一的运行时状态源。按钮、下拉、滑块都写这里，渲染只读这里。 */
 interface RuntimeState { view: 'mesh' | 'impostor'; blend: boolean; parallax: 0 | 1 | 2; cutout: number }
@@ -126,6 +124,7 @@ function applyRuntime() {
 	preview.setMode(runtime.view === 'mesh' ? 'mesh' : 'parallax');
 	preview.setRuntime({ blend: runtime.blend, parallax: runtime.parallax, cutout: runtime.cutout });
 	preview.setFullCard(toggles.full);
+	preview.setGrid(toggles.grid);
 	syncModeButtons();
 }
 
@@ -256,10 +255,11 @@ function drawCanvas(canvas: HTMLCanvasElement, rgba: Uint8Array, size: number) {
 
 
 function applyToggles() {
-	for (const b of toggleBtns) b.classList.toggle('on', toggles[b.dataset.toggle as 'wire' | 'ghost' | 'full']);
+	for (const b of toggleBtns) b.classList.toggle('on', toggles[b.dataset.toggle as 'wire' | 'ghost' | 'full' | 'grid']);
 	preview.setWire(toggles.wire);
 	preview.setGhost(toggles.ghost);
 	preview.setFullCard(toggles.full);
+	preview.setGrid(toggles.grid);
 }
 
 function pickModel(files: File[]): { model: File; siblings: File[] } | null {
@@ -477,7 +477,7 @@ for (const btn of modeBtns) {
 }
 for (const btn of toggleBtns) {
 	btn.addEventListener('click', () => {
-		const key = btn.dataset.toggle as 'wire' | 'ghost' | 'full';
+		const key = btn.dataset.toggle as 'wire' | 'ghost' | 'full' | 'grid';
 		toggles[key] = !toggles[key];
 		applyToggles();
 	});
@@ -649,6 +649,56 @@ function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: nu
 	ctx.restore();
 }
 
+let hudScale = Number(localStorage.getItem('impostor.hudScale') ?? '1') || 1;
+
+/** 倍率改变时连 canvas 的像素尺寸一起改，不能只把 128 的图用 CSS 拉大。 */
+function applyHudScale() {
+	const px = Math.round(128 * hudScale);
+	for (const c of [miniAlbedo, miniNormal]) {
+		c.width = px;
+		c.height = px;
+		c.style.width = `${px}px`;
+		c.style.height = `${px}px`;
+	}
+	// 定位图跟着放大，但保持小比例
+	for (const c of [mapAlbedo, mapNormal]) {
+		const m = Math.round(56 * Math.min(hudScale, 1.6));
+		c.style.width = `${m}px`;
+		c.style.height = `${m}px`;
+	}
+	for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
+		b.classList.toggle('on', Math.abs(Number(b.dataset.scale) - hudScale) < 0.01);
+	}
+	localStorage.setItem('impostor.hudScale', String(hudScale));
+	paintFrames();
+}
+
+for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
+	b.addEventListener('click', () => { hudScale = Number(b.dataset.scale); applyHudScale(); });
+}
+framesResize.addEventListener('pointerdown', (e) => {
+	e.preventDefault();
+	e.stopPropagation();
+	framesResize.setPointerCapture(e.pointerId);
+	const startX = e.clientX;
+	const start = hudScale;
+	const move = (ev: PointerEvent) => {
+		hudScale = Math.min(2, Math.max(1, start + (ev.clientX - startX) / 128));
+		applyHudScale();
+	};
+	const up = () => {
+		framesResize.removeEventListener('pointermove', move);
+		framesResize.removeEventListener('pointerup', up);
+	};
+	framesResize.addEventListener('pointermove', move);
+	framesResize.addEventListener('pointerup', up);
+});
+framesPanel.addEventListener('dblclick', (e) => {
+	if ((e.target as HTMLElement).closest('canvas')) return;
+	hudScale = 1;
+	applyHudScale();
+});
+
 function paintFrames() {
 	if (!frameState || !last) return;
 	const grid = frameState.grid;
@@ -678,10 +728,14 @@ function paintFrames() {
 
 	// 权重条：A/B/C 三帧的编号与占比
 	const used = active.filter(c => c.w >= 0.02).sort((a, b) => b.w - a.w);
-	weightsEl.innerHTML = used.map((c, k) => {
+	// 永远渲染三行：帧数在 1 到 3 之间变化时面板高度不能跟着跳
+	const rows3 = [0, 1, 2].map((k) => {
+		const c = used[k];
+		if (!c) return `<div class="wrow"><span>${String.fromCharCode(65 + k)}</span><span>—</span><span class="bar"></span><span>—</span></div>`;
 		const pct = Math.round(c.w * 100);
 		return `<div class="wrow${k === 0 ? ' on' : ''}"><span>${String.fromCharCode(65 + k)}</span><span>(${c.i},${c.j})</span><span class="bar"><i style="width:${pct}%"></i></span><span>${c.w.toFixed(2)}</span></div>`;
-	}).join('');
+	});
+	weightsEl.innerHTML = rows3.join('');
 
 	frameInfo.textContent = used.length > 1
 		? `(${n.i},${n.j}) · ${used.length} 帧`
@@ -696,68 +750,33 @@ function startFrames() {
 	paintFrames();
 }
 
-for (const [kind, canvas] of [['albedo', miniAlbedo], ['normal', miniNormal], ['albedo', mapAlbedo], ['normal', mapNormal]] as const) {
-	canvas.addEventListener('click', () => openAtlas(kind));
+// 点菱形里的格子：把检查器锁到那一帧，而不是弹窗遮住 3D
+function lockTo(i: number, j: number) {
+	insp.follow = false;
+	insp.locked = { i, j };
+	syncInspectorButtons();
+	setInspectorOpen(true);
+	drawInspector();
+}
+for (const canvas of [miniAlbedo, miniNormal]) {
+	canvas.addEventListener('click', (e) => {
+		if (!last) return;
+		const grid = last.spec.grid;
+		const rect = canvas.getBoundingClientRect();
+		const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+		const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+		const S = canvas.width;
+		const step = S / (grid * 2);
+		const dx = (x - S / 2) / step;
+		const dy = (y - S / 2) / step;
+		// 菱形坐标反解：dx = i-j, dy = i+j-(grid-1)
+		const i = Math.round((dx + dy + grid - 1) / 2);
+		const j = Math.round((dy - dx + grid - 1) / 2);
+		if (i < 0 || j < 0 || i >= grid || j >= grid) return;
+		lockTo(i, j);
+	});
 }
 
-function openAtlas(kind: 'albedo' | 'normal') {
-	if (!last || !lastAtlases) return;
-	const size = last.raw.size;
-	const grid = last.spec.grid;
-	const src = kind === 'albedo' ? lastAtlases.albedo : lastAtlases.normal;
-
-	const tmp = document.createElement('canvas');
-	tmp.width = tmp.height = size;
-	tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(src), size, size), 0, 0);
-
-	const big = 1024;
-	atlasBig.width = atlasBig.height = big;
-	const ctx = atlasBig.getContext('2d')!;
-	ctx.imageSmoothingEnabled = false;
-	ctx.drawImage(tmp, 0, 0, big, big);
-
-	ctx.strokeStyle = 'rgba(240,162,74,.35)';
-	ctx.lineWidth = 1;
-	for (let k = 1; k < grid; k++) {
-		const o = Math.round((k / grid) * big) + .5;
-		ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o, big); ctx.stroke();
-		ctx.beginPath(); ctx.moveTo(0, o); ctx.lineTo(big, o); ctx.stroke();
-	}
-
-	atlasBig.dataset.kind = kind;
-	atlasBig.dataset.size = String(size);
-	atlasBig.dataset.grid = String(grid);
-	dlgMeta.textContent = `${kind === 'albedo' ? 'albedo + coverage' : 'normal + depth'} · ${size}² · ${grid}×${grid}`;
-	cellInfo.textContent = '点左侧任意格子，看单帧的原始像素。';
-	dlg.showModal();
-}
-
-atlasBig.addEventListener('click', (e) => {
-	const rect = atlasBig.getBoundingClientRect();
-	const size = Number(atlasBig.dataset.size);
-	const grid = Number(atlasBig.dataset.grid);
-	const u = (e.clientX - rect.left) / rect.width;
-	const v = (e.clientY - rect.top) / rect.height;
-	const col = Math.min(grid - 1, Math.max(0, Math.floor(u * grid)));
-	const rowTop = Math.min(grid - 1, Math.max(0, Math.floor(v * grid)));
-	const j = grid - 1 - rowTop;
-	const cell = size / grid;
-	const kind = atlasBig.dataset.kind as 'albedo' | 'normal';
-	const src = kind === 'albedo' ? lastAtlases!.albedo : lastAtlases!.normal;
-
-	const tmp = document.createElement('canvas');
-	tmp.width = tmp.height = size;
-	tmp.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(src), size, size), 0, 0);
-
-	cellView.width = cellView.height = cell;
-	const cctx = cellView.getContext('2d')!;
-	cctx.imageSmoothingEnabled = false;
-	cctx.drawImage(tmp, col * cell, rowTop * cell, cell, cell, 0, 0, cell, cell);
-
-	cellInfo.textContent = `cell (${col}, ${j}) · ${cell}×${cell}px · 第 ${j * grid + col} 帧`;
-});
-
-$<HTMLButtonElement>('dlgClose').addEventListener('click', () => dlg.close());
 
 // ---------- 纹理检查器 ----------
 
@@ -912,6 +931,7 @@ bindGrip($<HTMLDivElement>('gripInsp'), '--insp', 300, 560, true);
 syncInspectorButtons();
 
 syncRange();
+applyHudScale();
 setStage('idle');
 setDirty(false);
 
@@ -925,7 +945,9 @@ setDirty(false);
 		applyRuntime();
 	},
 	runtimeState: () => ({ view: runtime.view, blend: runtime.blend, parallax: runtime.parallax, cutout: runtime.cutout, fullCard: toggles.full }),
-	setToggle: (key: 'wire' | 'ghost' | 'full', on: boolean) => { toggles[key] = on; applyToggles(); },
+	setToggle: (key: 'wire' | 'ghost' | 'full' | 'grid', on: boolean) => { toggles[key] = on; applyToggles(); },
+	hudScale: () => hudScale,
+	setHudScale: (v: number) => { hudScale = Math.min(2, Math.max(1, v)); applyHudScale(); },
 	setMips: (on: boolean) => preview.setMips(on),
 	debugScene: () => (preview as unknown as { scene: unknown }).scene,
 	lookFrom: (i: number, j: number) => { preview.lookFrom(i, j); },
