@@ -119,6 +119,12 @@ node scripts/verify-golden.mjs --subject C:/Users/yedan/kvy-ref/CommonTree_1.glb
 
 当前数字：视差单步 0.922、双步 0.942、环绕最差 0.912。
 
+## 安装器与回执
+
+`test/installer.test.ts` 四条：安装清单与包目录逐文件一致、`packageHash` 只由路径与内容决定、回执必须匹配 installId 与 packageHash、资产哈希不匹配或引擎报错时拒绝。
+
+浏览器侧 `verify:preview` 检查引擎面板按能力显示入口。目录写入本身无法在无头环境授予权限，所以真实安装要人工点一次。
+
 ## 清单契约与 Unity 源码
 
 - `npm run verify:manifest`：烘焙一次，取 `.impostor` 清单，检查十个顶层字段、版本三元组、方向域与索引规则、图集布局、条带编码、通道语义（含无效深度 1）、运行配置、身份可追溯。

@@ -5,6 +5,8 @@ import { exportGLB } from './export.ts';
 import { IMPOSTOR_FRAG, IMPOSTOR_VERT } from './runtime.ts';
 import { buildZip } from './zip.ts';
 import { buildManifest } from './manifest.ts';
+import { fetchPackage, installInto, packageHash, pickerSupported, PACKAGE_FILES } from './installer.ts';
+import { judgeReceipt, readReceipt } from './receipt.ts';
 import { checkBudget } from './limits.ts';
 import type { ImpostorSpec } from './spec.ts';
 
@@ -59,6 +61,10 @@ const taskCancel = $<HTMLButtonElement>('taskCancel');
 const taskRetry = $<HTMLButtonElement>('taskRetry');
 const taskDetails = $<HTMLDetailsElement>('taskDetails');
 const taskError = $<HTMLPreElement>('taskError');
+const engineState = $<HTMLSpanElement>('engineState');
+const engineLog = $<HTMLDivElement>('engineLog');
+const installBtn = $<HTMLButtonElement>('installBtn');
+const zipBtn = $<HTMLButtonElement>('zipBtn');
 const downloadBtn = $<HTMLButtonElement>('download');
 const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-mode]'));
 const toggleBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-toggle]'));
@@ -945,6 +951,76 @@ bindGrip($<HTMLDivElement>('gripInsp'), '--insp', 300, 560, true);
 
 syncInspectorButtons();
 
+// ---------- 引擎集成 ----------
+
+let projectDir: FileSystemDirectoryHandle | null = null;
+let installed: { installId: string; packageHash: string } | null = null;
+let receiptTimer: number | null = null;
+
+function engineStatus(state: string, log: string) {
+	engineState.textContent = state;
+	engineLog.textContent = log;
+}
+
+async function installToProject() {
+	if (!pickerSupported()) {
+		engineStatus('[NO-PICKER]', '当前浏览器不支持目录写入，请下载扩展 ZIP 手工放进工程。');
+		return;
+	}
+	try {
+		// 必须在点击回调里同步调用，先 await 别的东西会失去用户激活
+		const dir = await (window as unknown as { showDirectoryPicker: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' });
+		projectDir = dir;
+		engineStatus('[WRITE]', `读取安装包 ${PACKAGE_FILES.length} 个文件…`);
+		const files = await fetchPackage();
+		const report = await installInto(dir, files);
+		installed = { installId: report.installId, packageHash: report.packageHash };
+		engineStatus('[WRITTEN]', `已写入 ${report.written.length} 个，未变 ${report.unchanged.length} 个。等待打开工程。`);
+		startReceiptPolling();
+	} catch (e) {
+		const err = e as Error & { report?: { conflicts: string[] } };
+		if (err.report?.conflicts?.length) {
+			engineStatus('[CONFLICT]', `有 ${err.report.conflicts.length} 个文件被本地改过，未覆盖：${err.report.conflicts.slice(0, 3).join(', ')}`);
+		} else if ((e as { name?: string }).name === 'AbortError') {
+			engineStatus('[READY]', '已取消选择。');
+		} else {
+			engineStatus('[FAIL]', err.message);
+		}
+	}
+}
+
+function startReceiptPolling() {
+	if (receiptTimer !== null) return;
+	receiptTimer = window.setInterval(async () => {
+		if (!projectDir || !installed || document.hidden) return;
+		const raw = await readReceipt(projectDir);
+		if (!raw) return;
+		const verdict = judgeReceipt(raw, { installId: installed.installId, packageHash: installed.packageHash });
+		if (!verdict.ok) { engineStatus('[STALE]', verdict.reason); return; }
+		engineStatus(`[${verdict.status.toUpperCase()}]`, `引擎回执：${verdict.status}${(raw as { engine?: { pipeline?: string } }).engine?.pipeline ? ` · ${(raw as { engine: { pipeline: string } }).engine.pipeline}` : ''}`);
+	}, 3000);
+}
+
+async function downloadExtensionZip() {
+	const files = await fetchPackage();
+	const entries = files.map(f => ({ name: `${PACKAGE_ROOT}/${f.path}`, data: f.bytes }));
+	const zip = buildZip(entries.concat([{ name: `${PACKAGE_ROOT}/package.json`, data: new TextEncoder().encode(JSON.stringify({ name: 'com.yedan.impostor-studio', version: '0.1.0', unity: '2022.3' }, null, 2)) }]));
+	const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = 'com.yedan.impostor-studio.zip';
+	a.click();
+	URL.revokeObjectURL(url);
+}
+
+installBtn.addEventListener('click', () => void installToProject());
+zipBtn.addEventListener('click', () => void downloadExtensionZip());
+if (!pickerSupported()) {
+	installBtn.hidden = true;
+	zipBtn.hidden = false;
+	engineStatus('[NO-PICKER]', '当前浏览器不支持目录写入。下载扩展 ZIP，放到工程的 Packages/ 下。');
+}
+
 syncRange();
 applyHudScale();
 setStage('idle');
@@ -997,6 +1073,7 @@ setDirty(false);
 		return batch.map(b => ({ name: b.name, radius: b.spec.radius, opaque: b.shares.opaque }));
 	},
 	batchSize: () => batch.length,
+	engine: () => ({ state: engineState.textContent, log: engineLog.textContent, picker: pickerSupported(), packageHash: packageHash([{ path: 'x', bytes: new Uint8Array([1]) }]) }),
 	manifest: () => (last && lastAtlases ? buildManifest(last.spec, input?.name ?? 'asset', lastAtlases.albedo, lastAtlases.normal) : null),
 	setLit: (on: boolean) => preview.setRuntime({ lit: on }),
 	sampleNow: (u: number, v: number) => preview.sampleAt(u, v),
