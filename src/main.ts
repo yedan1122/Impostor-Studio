@@ -155,7 +155,7 @@ type UiState = 'idle' | 'busy' | 'done' | 'error';
 // 终端标记在前，中文在后：扫读靠方括号，理解靠中文
 const PILL_TEXT: Record<UiState, string> = {
 	idle: '[READY] 空闲',
-	busy: '[BUSY] 烘焙中',
+	busy: '[BUSY] 处理中',
 	done: '[DONE] 完成',
 	error: '[FAIL] 失败',
 };
@@ -166,7 +166,9 @@ function setStatus(text: string, state: UiState = 'idle') {
 	statusEl.textContent = `[${STATUS_TAG[state]}] ${text}`;
 	statusEl.dataset.state = state;
 	pill.dataset.state = state;
-	pill.textContent = PILL_TEXT[state];
+	pill.textContent = state === 'busy' && currentPhase
+		? `[BUSY] ${PHASE_LABEL[currentPhase] ?? '处理中'}`
+		: PILL_TEXT[state];
 }
 
 function setProgress(done: number, total: number) {
@@ -436,8 +438,10 @@ async function runBatch(models: File[], siblings: File[]) {
 	fileName.textContent = `${models.length} 个模型`;
 	fileMeta.textContent = `批量 · ${models.length} 个`;
 
+	const failures: string[] = [];
 	for (let i = 0; i < models.length; i++) {
 		const model = models[i];
+		taskBegin(`${model.name}（${i + 1}/${models.length}）`, 'parse');
 		setStatus(`批量 ${i + 1}/${models.length} · ${model.name}`, 'busy');
 		try {
 			const result = await runBake(await model.arrayBuffer(), {
@@ -447,8 +451,11 @@ async function runBatch(models: File[], siblings: File[]) {
 				cellPx: p.cellPx,
 				rows: p.rows,
 				runtime: { blend: p.blend, cutout: p.cutout, parallaxSteps: p.parallax, mips: inspMips.checked },
+				onStage: (stage) => { taskPhase(stage); if (stage !== 'bake') taskFill.style.width = '0%'; },
+				shouldAbort: () => abortRequested,
 				onProgress: (done, total) => {
 					setProgress(done, total);
+					taskProgress(done / total);
 					setStatus(`批量 ${i + 1}/${models.length} · ${model.name} · ${Math.round((done / total) * 100)}%`, 'busy');
 				},
 			});
@@ -471,10 +478,17 @@ async function runBatch(models: File[], siblings: File[]) {
 			hudOpaque.textContent = `${(result.shares.opaque * 100).toFixed(1)}%`;
 			hudStrips.textContent = `${(result.shares.strips * 100).toFixed(1)}%`;
 		} catch (err) {
+			failures.push(`${model.name}：${(err as Error).message}`);
 			console.error(err);
 		}
 	}
-	setStatus(`批量完成 ${batch.length}/${models.length}。预览是最后一个，打包会把全部合格项装进 zip。`, batch.length ? 'done' : 'error');
+	taskEnd();
+	if (failures.length) {
+		taskFail(`批量 ${batch.length}/${models.length} 成功，${failures.length} 项失败`);
+		taskError.textContent = failures.join('\n');
+		taskDetails.hidden = false;
+	}
+	setStatus(`批量完成 ${batch.length}/${models.length}${failures.length ? `，失败 ${failures.length}` : ''}。预览是最后一个。`, failures.length ? 'error' : 'done');
 	downloadBtn.disabled = batch.length === 0;
 }
 
@@ -663,7 +677,7 @@ function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: nu
 			ctx.drawImage(src, i * cell, (grid - 1 - j) * cell, cell, cell, -step * 0.78, -step * 0.78, step * 1.56, step * 1.56);
 			const w = active.find(c => c.i === i && c.j === j)?.w ?? 0;
 			if (w > 0.02) {
-				ctx.strokeStyle = `rgba(240,162,74,${(0.35 + 0.65 * w).toFixed(3)})`;
+				ctx.strokeStyle = viewInk(0.35 + 0.65 * w);
 				ctx.lineWidth = w > 0.5 ? 1.6 : 0.8;
 				ctx.strokeRect(-step * 0.78, -step * 0.78, step * 1.56, step * 1.56);
 			}
@@ -674,6 +688,18 @@ function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: nu
 }
 
 let hudScale = Number(localStorage.getItem('impostor.hudScale') ?? '1') || 1;
+
+/** Canvas 描边从主题读，只读一次；主题改了整页刷新即可。 */
+let viewInkRgb: [number, number, number] | null = null;
+function viewInk(alpha: number): string {
+	if (!viewInkRgb) {
+		const raw = getComputedStyle(document.documentElement).getPropertyValue('--view-ink').trim() || '#dce1db';
+		const hex = raw.replace('#', '');
+		viewInkRgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+	}
+	const [r, g, b] = viewInkRgb;
+	return `rgba(${r},${g},${b},${alpha})`;
+}
 
 /** 倍率改变时连 canvas 的像素尺寸一起改，不能只把 128 的图用 CSS 拉大。 */
 function applyHudScale() {
@@ -744,7 +770,7 @@ function paintFrames() {
 		for (const c of active) {
 			if (c.w < 0.02) continue;
 			const w = map.width / grid;
-			mctx.strokeStyle = `rgba(240,162,74,${(0.3 + 0.7 * c.w).toFixed(3)})`;
+			mctx.strokeStyle = viewInk(0.3 + 0.7 * c.w);
 			mctx.lineWidth = 1;
 			mctx.strokeRect(c.i * w + 0.5, (grid - 1 - c.j) * w + 0.5, w - 1, w - 1);
 		}

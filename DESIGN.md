@@ -2,25 +2,29 @@
 
 Mode: Operate. Visual world: instrument bench. Graphite surfaces, hairline rules, one amber accent reserved for measurement and the wire overlay.
 
-## Palette
+## Palette — PAPER TTY
+
+Two zones, and they never share a text colour.
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#0b1012` | page |
-| `--panel` | `#111a1d` | panels, rails |
-| `--panel-2` | `#162125` | inputs, inset wells |
-| `--line` | `#2b3a3e` | hairline borders |
-| `--line-soft` | `#1a212b` | internal dividers |
-| `--ink` | `#d8e6e7` | primary text |
-| `--ink-2` | `#9db2b5` | secondary text |
-| `--ink-3` | `#6f858a` | labels, disabled |
-| `--accent` | `#80e6ae` | phosphor accent: measurement, active control, state markers |
-| `--accent-ink` | `#04120b` | text on accent |
-| `--ok` | `#80e6ae` | success |
-| `--warn` | `#ffb454` | warnings |
-| `--bad` | `#ff8f80` | errors |
+| `--bg` | `#E7E4D9` | page, top bar, rails, status line (paper) |
+| `--panel` | `#ECE9DE` | panel shell |
+| `--panel-2` | `#F0EDE2` | control surface |
+| `--line` | `#777B6E` | control boundary |
+| `--line-soft` | `#C3C0B4` | decorative rules |
+| `--ink` | `#242720` | primary text |
+| `--ink-2` | `#616558` | secondary text |
+| `--accent` | `#596449` | primary action, focus, processing |
+| `--accent-ink` | `#F0EDE2` | text on the olive button |
+| `--ok` / `--bad` | `#3F5A35` / `#8A2F24` | semantic states on paper |
+| `--view-bg-1` / `--view-bg-2` | `#11161C` → `#1F2930` | 3D viewport gradient |
+| `--view-panel` | `#171D23` | floating HUD, task panel, frame navigator |
+| `--view-ink` / `--view-ink-2` | `#DCE1DB` / `#9AA3A0` | text inside the dark zone |
+| `--view-line` | `#333F48` | borders inside the dark zone |
+| `--checker-a` / `--checker-b` | `#1D2328` / `#252C31` | transparency checker |
 
-Contrast: body `--ink` on `--bg` is 15.6:1; `--ink-2` is 8.4:1; `--ink-3` on `--panel` is 4.6:1 (labels only, never body).
+Calculated ratios on paper: ink 11.9:1, secondary 4.7:1, control boundary 3.4:1, olive button label 5.4:1. Opacity, hover, disabled and composited overlays still need a browser check.
 
 ## Type
 
@@ -43,7 +47,7 @@ One authored moment: the stage border and shadow settle in 260ms `cubic-bezier(.
 
 Segmented controls are underline tabs (2px accent bottom border), never filled pills.
 
-Language: character terminal as the interaction voice, pixel marks as the identity. Status reads `[READY]` `[RUN]` `[DONE]` `[FAIL]` followed by Chinese, so scanning uses the bracket token and comprehension uses the Chinese. Panel titles carry two-digit numbers (01 输入 … 06 视角图集). The wordmark is a 12×12 pixel octahedron drawn as crisp rectangles, not a font glyph or emoji. The octahedral frame navigator is the one signature graphic: 64 cells laid out as a diamond by (i−j, i+j−7), active cells outlined by blend weight.
+Language: paper print terminal. Character tokens (`[READY]`, `[RUN]`, `[DONE]`, `[FAIL]`) as the interaction voice, pixel marks as the identity, dot leaders only as decoration (never in a label or the accessibility name). Status reads `[READY]` `[RUN]` `[DONE]` `[FAIL]` followed by Chinese, so scanning uses the bracket token and comprehension uses the Chinese. Panel titles carry two-digit numbers (01 输入 … 06 视角图集). The wordmark is a 12×12 pixel octahedron drawn as crisp rectangles, not a font glyph or emoji. The octahedral frame navigator is the one signature graphic: 64 cells laid out as a diamond by (i−j, i+j−7), active cells outlined by blend weight.
 
 ## Browser surfaces
 
