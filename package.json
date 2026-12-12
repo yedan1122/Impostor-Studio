@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node scripts/serve.mjs",
     "test": "node --test \"test/*.test.ts\"",
-    "verify": "npm run verify:docs && npm run smoke",
+    "verify": "npm run verify:docs && npm run verify:manifest && npm run verify:unity-src && npm run smoke",
     "verify:golden": "node scripts/verify-golden.mjs",
     "verify:iou": "node scripts/verify-iou.mjs",
     "verify:export": "node scripts/verify-export.mjs",
@@ -25,7 +25,10 @@
     "verify:preview": "node scripts/verify-preview.mjs",
     "verify:full": "npm run verify:golden && npm run verify:iou && npm run verify:export && npm run verify:params && npm run verify:preview && npm run verify:textures && npm run verify:formats && npm run verify:queue && npm run verify:fbx",
     "smoke": "node scripts/smoke.mjs --mode=success",
-    "verify:teapot": "node scripts/verify-teapot.mjs"
+    "verify:teapot": "node scripts/verify-teapot.mjs",
+    "verify:manifest": "node scripts/verify-manifest.mjs",
+    "verify:color": "node scripts/verify-color.mjs",
+    "verify:unity-src": "node scripts/verify-unity-src.mjs"
   },
   "keywords": [],
   "author": "",

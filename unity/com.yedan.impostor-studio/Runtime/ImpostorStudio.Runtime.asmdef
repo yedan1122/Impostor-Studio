@@ -1,0 +1,9 @@
+{
+  "name": "ImpostorStudio.Runtime",
+  "rootNamespace": "ImpostorStudio",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

@@ -4,6 +4,7 @@ import { Preview, type PreviewMode } from './preview.ts';
 import { exportGLB } from './export.ts';
 import { IMPOSTOR_FRAG, IMPOSTOR_VERT } from './runtime.ts';
 import { buildZip } from './zip.ts';
+import { buildManifest } from './manifest.ts';
 import { checkBudget } from './limits.ts';
 import type { ImpostorSpec } from './spec.ts';
 
@@ -567,6 +568,8 @@ async function download() {
 	const normalPng = await toPng(canvases.normal);
 	const glb = await exportGLB(last.spec, lastAtlases.albedo, lastAtlases.normal, last.raw.size);
 	const json = new TextEncoder().encode(JSON.stringify(last.spec, null, 2));
+	const manifest = buildManifest(last.spec, input?.name ?? 'asset', lastAtlases.albedo, lastAtlases.normal);
+	const manifestJson = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
 	const shader = new TextEncoder().encode(
 		`// runtime/impostor.vert.glsl\n${IMPOSTOR_VERT}\n\n// runtime/impostor.frag.glsl\n${IMPOSTOR_FRAG}\n`,
 	);
@@ -585,6 +588,7 @@ async function download() {
 		{ name: 'normal_depth.png', data: normalPng },
 		{ name: 'impostor.glb', data: glb },
 		{ name: 'impostor_data.json', data: json },
+		{ name: `${manifest.identity.assetId}.impostor`, data: manifestJson },
 		{ name: 'impostor.glsl', data: shader },
 		{ name: 'README.txt', data: readme },
 	]);
@@ -993,6 +997,7 @@ setDirty(false);
 		return batch.map(b => ({ name: b.name, radius: b.spec.radius, opaque: b.shares.opaque }));
 	},
 	batchSize: () => batch.length,
+	manifest: () => (last && lastAtlases ? buildManifest(last.spec, input?.name ?? 'asset', lastAtlases.albedo, lastAtlases.normal) : null),
 	setLit: (on: boolean) => preview.setRuntime({ lit: on }),
 	sampleNow: (u: number, v: number) => preview.sampleAt(u, v),
 	samplePixel: (x: number, y: number) => {

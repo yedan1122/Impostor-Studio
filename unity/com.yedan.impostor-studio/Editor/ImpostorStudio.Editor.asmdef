@@ -1,0 +1,9 @@
+{
+  "name": "ImpostorStudio.Editor",
+  "rootNamespace": "ImpostorStudio.Editor",
+  "references": ["ImpostorStudio.Runtime"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

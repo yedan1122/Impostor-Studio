@@ -1,0 +1,12 @@
+{
+  "name": "com.yedan.impostor-studio",
+  "version": "0.1.0",
+  "displayName": "Impostor Studio",
+  "description": "Runtime and importer for octahedral impostor assets baked by Impostor Studio. Not yet verified in Unity.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "14.0.11"
+  },
+  "author": { "name": "yedan" },
+  "keywords": ["impostor", "lod", "vegetation", "urp"]
+}

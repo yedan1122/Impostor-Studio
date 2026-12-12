@@ -119,6 +119,13 @@ node scripts/verify-golden.mjs --subject C:/Users/yedan/kvy-ref/CommonTree_1.glb
 
 当前数字：视差单步 0.922、双步 0.942、环绕最差 0.912。
 
+## 清单契约与 Unity 源码
+
+- `npm run verify:manifest`：烘焙一次，取 `.impostor` 清单，检查十个顶层字段、版本三元组、方向域与索引规则、图集布局、条带编码、通道语义（含无效深度 1）、运行配置、身份可追溯。
+- `npm run verify:unity-src`：静态检查 Unity 包目录。它证明文件结构、清单 C# 字段、Shader 属性与导入器引用一致；**不证明能在 Unity 里编译**。真正的编译与渲染验收要 Unity 在场。
+
+`unity/com.yedan.impostor-studio/` 里的 Shader 明确不提供 DepthOnly / ShadowCaster：卡片写的是平面深度，拿去投阴影会得到错误轮廓，先禁用而不是假装支持。
+
 ## 颜色只解码一次
 
 `npm run verify:color` 用棋盘纹立方体做色卡：无光照渲染后读预览画布中心附近 25 个点，颜色必须等于源 sRGB 值（容差 14/255）。实测误差 0，取到 `(210, 230, 30)`。
