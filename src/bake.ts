@@ -83,6 +83,8 @@ interface Swap {
 const yieldChannel = new MessageChannel();
 const yieldQueue: Array<() => void> = [];
 yieldChannel.port1.onmessage = () => yieldQueue.shift()?.();
+// Node 里这个端口会吊住事件循环，浏览器没有 unref，忽略即可
+(yieldChannel.port1 as unknown as { unref?: () => void }).unref?.();
 const yieldToUi = () => new Promise<void>(resolve => {
 	yieldQueue.push(resolve);
 	yieldChannel.port2.postMessage(0);

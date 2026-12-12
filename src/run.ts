@@ -11,11 +11,17 @@ import { bake, DEFAULT_BAKE, type BakeOptions } from './bake.ts';
 import { areaShares, dilate, fillDepth, stripBounds, unPremultiply, type RawBake } from './postprocess.ts';
 import { validateSpec, type ImpostorSpec } from './spec.ts';
 
+export type RunStage = 'read' | 'parse' | 'bake' | 'color' | 'depth' | 'bounds' | 'assemble';
+
 export interface RunOptions extends Partial<BakeOptions> {
 	unitScaleMode?: UnitScaleMode;
 	axis?: AxisPreset;
 	format?: string;
 	siblings?: File[];
+	/** 阶段回调：解析 / 采集 / 整理图集 / 装配，界面据此显示真实进度。 */
+	onStage?: (stage: RunStage) => void;
+	/** 返回 true 就在下一个阶段边界抛出 AbortError。同步段内部无法打断，只能等它结束。 */
+	shouldAbort?: () => boolean;
 	onProgress?: (done: number, total: number) => void;
 }
 
@@ -114,13 +120,18 @@ export async function loadModel(buffer: ArrayBuffer, format: string, opts: LoadO
 }
 
 export async function runBake(buffer: ArrayBuffer, opts: RunOptions = {}): Promise<RunResult> {
+	opts.onStage?.('parse');
 	const scene = await loadModel(buffer, opts.format ?? 'glb', { siblings: opts.siblings });
+	if (opts.shouldAbort?.()) throw ABORT();
 	return runBakeScene(scene, opts);
 }
 
 /** 已经拿到 Object3D 时的入口。注意：normalize 会就地改这个对象。 */
+const ABORT = () => new DOMException('cancelled', 'AbortError');
+
 export async function runBakeScene(scene: THREE.Object3D, opts: RunOptions = {}): Promise<RunResult> {
 	const o = { ...DEFAULT_BAKE, ...opts };
+	const check = () => { if (opts.shouldAbort?.()) throw ABORT(); };
 	const verdict = checkBudget(o.grid, o.cellPx);
 	if (verdict.level === 'reject') throw new Error(verdict.reason);
 	const subject = normalizeSubject(scene, {
@@ -129,8 +140,12 @@ export async function runBakeScene(scene: THREE.Object3D, opts: RunOptions = {})
 		capturePadding: o.capturePadding,
 	});
 
+	check();
+	opts.onStage?.('bake');
 	const raw = await bake(subject.root, o, subject.center, subject.radius, opts.onProgress);
+	check();
 
+	opts.onStage?.('color');
 	unPremultiply(raw.albedo);
 	// 空像素的深度先标成 1（= 无效哨兵），再由 fillDepth 从实心邻居补。
 	// 不清成 0：0 是球面正面的合法深度，视差会把背景当成实体拉进来。
@@ -139,10 +154,17 @@ export async function runBakeScene(scene: THREE.Object3D, opts: RunOptions = {})
 		if (raw.albedo[i * 4 + 3] <= 0.004) raw.normalDepth[i * 4 + 3] = 1;
 	}
 	dilate(raw.albedo, raw.size, o.dilateColorPx, 3, o.grid);
+	check();
+	opts.onStage?.('depth');
 	fillDepth(raw.normalDepth, raw.size, o.dilateDepthPx, raw.albedo, o.grid);
+	check();
+
+	opts.onStage?.('bounds');
 
 	const { packed, silhouette } = stripBounds(raw, o.stripAlpha);
 	const shares = areaShares(raw, packed, o.stripAlpha);
+	check();
+	opts.onStage?.('assemble');
 
 	const spec = validateSpec({
 		version: 1,

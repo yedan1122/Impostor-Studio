@@ -46,6 +46,16 @@ const inspZoomBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#i
 const inspFollow = $<HTMLButtonElement>('inspFollow');
 const inspChecker = $<HTMLInputElement>('inspChecker');
 const inspMips = $<HTMLInputElement>('inspMips');
+const task = $<HTMLDivElement>('task');
+const taskPhaseEl = $<HTMLSpanElement>('taskPhase');
+const taskNameEl = $<HTMLDivElement>('taskName');
+const taskTimeEl = $<HTMLSpanElement>('taskTime');
+const taskFill = $<HTMLElement>('taskFill');
+const taskNote = $<HTMLSpanElement>('taskNote');
+const taskCancel = $<HTMLButtonElement>('taskCancel');
+const taskRetry = $<HTMLButtonElement>('taskRetry');
+const taskDetails = $<HTMLDetailsElement>('taskDetails');
+const taskError = $<HTMLPreElement>('taskError');
 const downloadBtn = $<HTMLButtonElement>('download');
 const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-mode]'));
 const toggleBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-toggle]'));
@@ -165,6 +175,58 @@ function params() {
 	};
 }
 
+const PHASE_LABEL: Record<string, string> = {
+	read: '读取文件', parse: '解析与准备', bake: '采集视角',
+	color: '整理颜色', depth: '整理深度', bounds: '生成边界', assemble: '装配预览',
+};
+let taskTimer: number | null = null;
+let taskStart = 0;
+let currentPhase = '';
+
+function taskBegin(name: string, phase = 'read') {
+	taskStart = performance.now();
+	currentPhase = phase;
+	task.classList.remove('off');
+	// 首次导入居中，重烤置顶并保留上一版画面
+	task.classList.toggle('strip', !!last);
+	taskNameEl.textContent = name;
+	taskPhaseEl.textContent = `[ ${PHASE_LABEL[phase] ?? phase} ]`;
+	taskNote.textContent = last ? '当前显示上一版结果' : '正在准备工作区';
+	taskRetry.hidden = true;
+	taskDetails.hidden = true;
+	taskError.textContent = '';
+	taskFill.style.width = '0%';
+	if (taskTimer !== null) clearInterval(taskTimer);
+	taskTimer = window.setInterval(() => {
+		taskTimeEl.textContent = `${((performance.now() - taskStart) / 1000).toFixed(1)}s`;
+	}, 100);
+}
+
+function taskPhase(phase: string) {
+	currentPhase = phase;
+	taskPhaseEl.textContent = `[ ${PHASE_LABEL[phase] ?? phase} ]`;
+}
+
+function taskProgress(ratio: number) {
+	taskFill.style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+}
+
+function taskEnd() {
+	task.classList.add('off');
+	if (taskTimer !== null) { clearInterval(taskTimer); taskTimer = null; }
+}
+
+function taskFail(message: string) {
+	if (taskTimer !== null) { clearInterval(taskTimer); taskTimer = null; }
+	task.classList.remove('off');
+	task.classList.add('strip');
+	taskPhaseEl.textContent = '[ 失败 ]';
+	taskNote.textContent = last ? '当前显示上一版结果' : '没有可用结果';
+	taskRetry.hidden = false;
+	taskDetails.hidden = false;
+	taskError.textContent = message;
+}
+
 function setDirty(on: boolean) {
 	dirty = on;
 	applyBar.classList.toggle('on', on && !baking);
@@ -229,6 +291,7 @@ async function bake() {
 		downloadBtn.disabled = true;
 		resetProgress();
 		setStage('parse');
+		taskBegin(input.name, 'parse');
 		setStatus(`解析 ${input.name}`, 'busy');
 		const bakeStart = performance.now();
 		let started = false;
@@ -240,6 +303,12 @@ async function bake() {
 			grid: p.grid,
 			cellPx: p.cellPx,
 			rows: p.rows,
+			onStage: (stage) => {
+				taskPhase(stage);
+				if (stage === 'bake') setStage('bake');
+				if (stage !== 'bake') taskProgress(1);
+			},
+			shouldAbort: () => abortRequested,
 			onProgress: (done, total) => {
 				if (!started) { started = true; setStage('bake'); }
 				if (abortRequested) throw new DOMException('cancelled', 'AbortError');
@@ -248,6 +317,7 @@ async function bake() {
 				const rate = stamps.length > 1 ? (stamps[stamps.length - 1] - stamps[0]) / (stamps.length - 1) / 1000 : 0;
 				const etaText = stamps.length >= 3 && rate > 0 ? `剩余 ${(rate * (total - done)).toFixed(1)}s` : '估算中';
 				setProgress(done, total);
+				taskProgress(done / total);
 				const elapsed = ((performance.now() - bakeStart) / 1000).toFixed(1);
 				setStatus(`烘焙 ${done}/${total} · ${etaText} · 已用 ${elapsed}s`, 'busy');
 			},
@@ -286,13 +356,16 @@ async function bake() {
 		const warn = verdict.level === 'warn' ? ' · 显存偏高' : '';
 		setStatus(`完成 · ${s.grid}×${s.grid} 帧 · 每帧 ${s.atlas.cellPx}px · 半径 ${s.radius.toFixed(3)} · 覆盖率 ${(result.shares.opaque * 100).toFixed(1)}%${warn}`, 'done');
 		downloadBtn.disabled = false;
+		taskEnd();
 	} catch (err) {
 		if ((err as Error)?.name === 'AbortError') {
 			setStage('idle');
+			taskEnd();
 			setStatus('已取消。参数改动还留着，点“应用并重烤”可以重来。', 'idle');
 			setDirty(true);
 		} else {
 			setStage('idle');
+			taskFail((err as Error).message);
 			setStatus(`失败：${(err as Error).message}`, 'error');
 			console.error(err);
 		}
@@ -412,7 +485,16 @@ for (const btn of toggleBtns) {
 // 昂贵参数：只标脏，等用户显式提交。避免改一下卡 6 秒还没有预期
 for (const sel of [gridSel, cellSel, rowsSel]) sel.addEventListener('change', () => setDirty(true));
 applyBtn.addEventListener('click', () => void bake());
-cancelBtn.addEventListener('click', () => { abortRequested = true; setStatus('正在取消…', 'busy'); });
+const requestCancel = () => {
+	if (!baking) return;
+	abortRequested = true;
+	jobSeq++; // 取消后到达的结果一律丢弃
+	taskNote.textContent = '已请求取消，等待当前步骤结束';
+	setStatus('正在取消…', 'busy');
+};
+cancelBtn.addEventListener('click', requestCancel);
+taskCancel.addEventListener('click', requestCancel);
+taskRetry.addEventListener('click', () => { taskRetry.hidden = true; void bake(); });
 // 高级参数改动后，档位跟着变；不再出现「按钮说 A、实际渲染 B」
 for (const sel of [blendSel, parSel]) sel.addEventListener('change', () => {
 	runtime.view = 'impostor';

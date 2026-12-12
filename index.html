@@ -297,6 +297,26 @@
   .apply-bar .btn { margin-left: auto; }
 
   /* 解析阶段的骨架 */
+  /* ---------- 任务面板 ---------- */
+  .task {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    z-index: 4; width: min(420px, 82%); padding: 14px;
+    background: rgba(11,13,16,.92); border: 1px solid var(--line); border-radius: 4px;
+    backdrop-filter: blur(6px); display: flex; flex-direction: column; gap: 8px;
+  }
+  .task.strip { top: 10px; transform: translateX(-50%); }
+  .task.off { display: none; }
+  .task-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .task-head span:first-child { font: 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+  .task-head .mono { font: 11px/1 var(--mono); color: var(--ink-3); }
+  .task-name { font: 12px/1.2 var(--mono); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .task-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+  .task-foot { display: flex; align-items: center; gap: 8px; }
+  .task-note { font: 11px/1 var(--mono); color: var(--ink-3); }
+  .task details { font: 11px/1.5 var(--mono); color: var(--ink-3); }
+  .task pre { margin: 6px 0 0; white-space: pre-wrap; color: var(--bad); }
+
   .skeleton { position: absolute; inset: 0; z-index: 2; display: none; place-content: center; gap: 10px; text-align: center; background: #0e1116; }
   .viewport[data-stage="parse"] .skeleton { display: grid; }
   .viewport[data-stage="parse"] #empty { display: none; }
@@ -461,6 +481,18 @@
           </svg>
           <strong>把模型拖到这里</strong>
           <span>烤完拖动鼠标旋转，对照四种画法</span>
+        </div>
+        <div id="task" class="task off" role="status" aria-live="polite">
+          <div class="task-head"><span id="taskPhase">任务</span><span class="mono" id="taskTime">0.0s</span></div>
+          <div class="task-name" id="taskName">—</div>
+          <div class="task-bar"><i id="taskFill"></i></div>
+          <div class="task-foot">
+            <span class="task-note" id="taskNote"></span>
+            <span class="spacer"></span>
+            <button id="taskRetry" class="btn" hidden>重试</button>
+            <button id="taskCancel" class="btn ghost">取消</button>
+          </div>
+          <details id="taskDetails" hidden><summary>详情</summary><pre id="taskError"></pre></details>
         </div>
         <div id="skeleton" class="skeleton"><i></i><span id="skeletonText">解析模型…</span></div>
         <div id="bar" class="progress"><i id="barFill"></i></div>

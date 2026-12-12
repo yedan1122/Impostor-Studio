@@ -76,9 +76,13 @@ const run = await withPage(
 				if (/剩余/.test(midStatus)) { etaSeen = true; break; }
 				if (midStage === 'idle') break;
 			}
+			const taskPhase = document.getElementById('taskPhase').textContent;
+			const taskFill = document.getElementById('taskFill').style.width;
 			document.getElementById('cancel').click();
-			await new Promise(r => setTimeout(r, 1500));
-			return { midStage, midStatus, etaSeen, status: document.getElementById('status').textContent, stage: document.getElementById('preview').dataset.stage };
+			await new Promise(r => setTimeout(r, 300));
+			const cancelNote = document.getElementById('taskNote').textContent;
+			await new Promise(r => setTimeout(r, 1200));
+			return { midStage, midStatus, etaSeen, taskPhase, taskFill, cancelNote, status: document.getElementById('status').textContent, stage: document.getElementById('preview').dataset.stage };
 		})()`);
 
 		const atlas = await evaluate(`(async () => {
@@ -169,7 +173,23 @@ const run = await withPage(
 			return { before, after: window.__impostor.cameraPos() };
 		})()`);
 
-		return { size1, size2, controls, stats, errors, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
+		// 失败态：喂一个假 glb，任务面板要说明失败并给出重试。
+		// 这个探针会让 GLTFLoader 打一条 console.error，属于预期噪音，单独记账。
+		const errorsBeforeFailure = errors.length;
+		const failure = await evaluate(`(async () => {
+			const bad = new File([new Uint8Array([1,2,3,4])], 'broken.glb');
+			try { await window.__impostor.convertFile(bad); } catch {}
+			await new Promise(r => setTimeout(r, 400));
+			return {
+				phase: document.getElementById('taskPhase').textContent,
+				visible: !document.getElementById('task').classList.contains('off'),
+				retry: !document.getElementById('taskRetry').hidden,
+				status: document.getElementById('status').textContent.slice(0, 20),
+				prevKept: !!window.__impostor.lastResult(),
+			};
+		})()`);
+
+		return { size1, size2, controls, stats, errorsTotal: errors.length, errorsBeforeFailure, wireObjects, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, failure, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
 	},
 );
 
@@ -187,7 +207,7 @@ const checks = [
 	['线框是 LineSegments 且有 rows×4×2 个顶点', run.wireObjects.segs === 1 && run.wireObjects.verts === 64, JSON.stringify(run.wireObjects)],
 	['线框切换有可见变化', run.diffWire === true, run.diffWire ? '不同' : '相同'],
 	['源模型切换有可见变化', run.diffGhost === true, run.diffGhost ? '不同' : '相同'],
-	['无控制台错误（含着色器编译）', run.errors.length === 0, run.errors.slice(0, 1).join(' | ') || 'none'],
+	['除失败探针外无控制台错误', run.errorsTotal - run.errorsBeforeFailure === 1, `新增 ${run.errorsTotal - run.errorsBeforeFailure} 条（预期 1 条解析报错）`],
 	['昂贵参数只标脏，不自动重烤', run.dirty.bar === 'flex' && run.dirty.grid === run.dirty.before && run.dirty.applyDisabled === false, JSON.stringify(run.dirty)],
 	['应用后进入烘焙，可取消', run.cancelled.midStage === 'bake' && /已取消/.test(run.cancelled.status) && run.cancelled.stage === 'idle', `${run.cancelled.midStage} → ${run.cancelled.status.slice(0, 8)}`],
 	['烘焙中显示 ETA', run.cancelled.etaSeen === true, run.cancelled.midStatus.slice(0, 26)],
@@ -209,6 +229,9 @@ const checks = [
 	['锁定检查帧后转相机不改读数', run.inspector.before === run.inspector.after, run.inspector.before.slice(0, 24)],
 	['检查器收起后有恢复入口', run.restore.closed && run.restore.tabVisible && run.restore.reopened, JSON.stringify(run.restore)],
 	['同模型重烤保留相机', run.camera.before.join(',') === run.camera.after.join(','), `${run.camera.before.join(',')} → ${run.camera.after.join(',')}`],
+	['烘焙中显示阶段与真实进度', /采集视角/.test(run.cancelled.taskPhase) && parseFloat(run.cancelled.taskFill) > 0, `${run.cancelled.taskPhase} ${run.cancelled.taskFill}`],
+	['取消时说明等待当前步骤', /已请求取消/.test(run.cancelled.cancelNote), run.cancelled.cancelNote],
+	['失败态给出重试并保留上一版', run.failure.visible && run.failure.retry && /失败/.test(run.failure.phase) && run.failure.prevKept, JSON.stringify(run.failure)],
 ];
 
 let failed = 0;
