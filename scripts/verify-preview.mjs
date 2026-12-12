@@ -257,7 +257,7 @@ const checks = [
 	['同模型重烤保留相机', run.camera.before.join(',') === run.camera.after.join(','), `${run.camera.before.join(',')} → ${run.camera.after.join(',')}`],
 	['烘焙中显示阶段与真实进度', /采集视角/.test(run.cancelled.taskPhase) && parseFloat(run.cancelled.taskFill) > 0, `${run.cancelled.taskPhase} ${run.cancelled.taskFill}`],
 	['取消时说明等待当前步骤', /已请求取消/.test(run.cancelled.cancelNote), run.cancelled.cancelNote],
-	['失败态给出重试并保留上一版', run.failure.visible && run.failure.retry && /失败/.test(run.failure.phase) && run.failure.prevKept, JSON.stringify(run.failure)],
+	['失败态给出重试并保留上一版', run.failure.visible && run.failure.retry && /\[FAIL\]/.test(run.failure.phase) && run.failure.prevKept, JSON.stringify(run.failure)],
 ];
 
 let failed = 0;

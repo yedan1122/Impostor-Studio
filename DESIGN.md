@@ -6,17 +6,17 @@ Mode: Operate. Visual world: instrument bench. Graphite surfaces, hairline rules
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#0b0d10` | page |
-| `--panel` | `#12161d` | panels, rails |
-| `--panel-2` | `#161b24` | inputs, inset wells |
-| `--line` | `#232b37` | hairline borders |
+| `--bg` | `#0b1012` | page |
+| `--panel` | `#111a1d` | panels, rails |
+| `--panel-2` | `#162125` | inputs, inset wells |
+| `--line` | `#2b3a3e` | hairline borders |
 | `--line-soft` | `#1a212b` | internal dividers |
-| `--ink` | `#e7ecf4` | primary text |
-| `--ink-2` | `#a7b3c4` | secondary text |
-| `--ink-3` | `#7b8798` | labels, disabled |
-| `--accent` | `#f0a24a` | measurement, wire overlay, active control |
-| `--accent-ink` | `#201404` | text on accent |
-| `--ok` | `#79e0b4` | success |
+| `--ink` | `#d8e6e7` | primary text |
+| `--ink-2` | `#9db2b5` | secondary text |
+| `--ink-3` | `#6f858a` | labels, disabled |
+| `--accent` | `#80e6ae` | phosphor accent: measurement, active control, state markers |
+| `--accent-ink` | `#04120b` | text on accent |
+| `--ok` | `#80e6ae` | success |
 | `--warn` | `#ffb454` | warnings |
 | `--bad` | `#ff8f80` | errors |
 
@@ -41,7 +41,9 @@ One shadow: `0 18px 40px rgba(0,0,0,.45)`, only on the stage. Focus ring: 2px `-
 
 One authored moment: the stage border and shadow settle in 260ms `cubic-bezier(.16,1,.3,1)` when a bake finishes. Progress bar width transitions 120ms linear. Nothing else animates.
 
-Segmented controls are underline tabs (2px accent bottom border), never filled pills. The octahedral frame navigator is the one signature graphic: 64 cells laid out as a diamond by (i−j, i+j−7), active cells outlined by blend weight.
+Segmented controls are underline tabs (2px accent bottom border), never filled pills.
+
+Language: character terminal as the interaction voice, pixel marks as the identity. Status reads `[READY]` `[RUN]` `[DONE]` `[FAIL]` followed by Chinese, so scanning uses the bracket token and comprehension uses the Chinese. Panel titles carry two-digit numbers (01 输入 … 06 视角图集). The wordmark is a 12×12 pixel octahedron drawn as crisp rectangles, not a font glyph or emoji. The octahedral frame navigator is the one signature graphic: 64 cells laid out as a diamond by (i−j, i+j−7), active cells outlined by blend weight.
 
 ## Browser surfaces
 

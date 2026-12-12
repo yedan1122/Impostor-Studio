@@ -142,10 +142,18 @@ const PRESETS: Record<string, { grid: number; cell: number; rows: number; blend:
 };
 
 type UiState = 'idle' | 'busy' | 'done' | 'error';
-const PILL_TEXT: Record<UiState, string> = { idle: '空闲', busy: '烘焙中', done: '完成', error: '失败' };
+// 终端标记在前，中文在后：扫读靠方括号，理解靠中文
+const PILL_TEXT: Record<UiState, string> = {
+	idle: '[READY] 空闲',
+	busy: '[BUSY] 烘焙中',
+	done: '[DONE] 完成',
+	error: '[FAIL] 失败',
+};
+
+const STATUS_TAG: Record<UiState, string> = { idle: 'READY', busy: 'RUN', done: 'DONE', error: 'FAIL' };
 
 function setStatus(text: string, state: UiState = 'idle') {
-	statusEl.textContent = text;
+	statusEl.textContent = `[${STATUS_TAG[state]}] ${text}`;
 	statusEl.dataset.state = state;
 	pill.dataset.state = state;
 	pill.textContent = PILL_TEXT[state];
@@ -189,7 +197,7 @@ function taskBegin(name: string, phase = 'read') {
 	// 首次导入居中，重烤置顶并保留上一版画面
 	task.classList.toggle('strip', !!last);
 	taskNameEl.textContent = name;
-	taskPhaseEl.textContent = `[ ${PHASE_LABEL[phase] ?? phase} ]`;
+	taskPhaseEl.textContent = `[${(PHASE_LABEL[phase] ?? phase).toUpperCase()}]`;
 	taskNote.textContent = last ? '当前显示上一版结果' : '正在准备工作区';
 	taskRetry.hidden = true;
 	taskDetails.hidden = true;
@@ -203,7 +211,7 @@ function taskBegin(name: string, phase = 'read') {
 
 function taskPhase(phase: string) {
 	currentPhase = phase;
-	taskPhaseEl.textContent = `[ ${PHASE_LABEL[phase] ?? phase} ]`;
+	taskPhaseEl.textContent = `[${(PHASE_LABEL[phase] ?? phase).toUpperCase()}]`;
 }
 
 function taskProgress(ratio: number) {
@@ -219,7 +227,7 @@ function taskFail(message: string) {
 	if (taskTimer !== null) { clearInterval(taskTimer); taskTimer = null; }
 	task.classList.remove('off');
 	task.classList.add('strip');
-	taskPhaseEl.textContent = '[ 失败 ]';
+	taskPhaseEl.textContent = '[FAIL]';
 	taskNote.textContent = last ? '当前显示上一版结果' : '没有可用结果';
 	taskRetry.hidden = false;
 	taskDetails.hidden = false;
