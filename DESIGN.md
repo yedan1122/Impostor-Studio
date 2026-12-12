@@ -28,10 +28,13 @@ Calculated ratios on paper: ink 11.9:1, secondary 4.7:1, control boundary 3.4:1,
 
 ## Type
 
-- UI: `system-ui, "Segoe UI", "Noto Sans SC", sans-serif`
-- Numbers: `ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace`, `font-variant-numeric: tabular-nums`
-- Scale: 11 label / 12 meta / 13 body / 15 control / 20 section / 26 wordmark
-- Tracking: wordmark `0.14em` upper, headings `-0.01em`. No text below 11px.
+- UI: `system-ui, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif`
+- Numbers: `ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Courier New", monospace`, `font-variant-numeric: tabular-nums`
+- Scale: 11 helper / 12 title / 12 label / 12 numeric / 13 body. Nothing below 11px.
+- Weights: brand and module titles 600, body and labels 400, primary button 600.
+- Never write `font: <size>/<line> inherit`. `inherit` is not part of the `font` shorthand, the declaration is dropped and the control falls back to the UA font. Use explicit `font-family` / `font-size` / `line-height`.
+- The wordmark is a 5×7 pixel grid rendered as an SVG of 1-unit rects, 89×7 units at 2px per unit, with the readable name in a visually hidden span.
+- Module heads draw their dot leader with a pseudo-element, so it never enters a label or an accessible name.
 
 ## Space and shape
 
