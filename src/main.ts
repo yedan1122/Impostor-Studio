@@ -7,6 +7,7 @@ import { buildZip } from './zip.ts';
 import { buildManifest } from './manifest.ts';
 import { fetchPackage, installInto, packageHash, pickerSupported, PACKAGE_FILES } from './installer.ts';
 import { judgeReceipt, readReceipt } from './receipt.ts';
+import { DEFAULT_ENGINE, ENGINES, engineById, statusLabel, type EngineTarget } from './engines.ts';
 import { checkBudget } from './limits.ts';
 import type { ImpostorSpec } from './spec.ts';
 
@@ -65,6 +66,8 @@ const engineState = $<HTMLSpanElement>('engineState');
 const engineLog = $<HTMLDivElement>('engineLog');
 const installBtn = $<HTMLButtonElement>('installBtn');
 const zipBtn = $<HTMLButtonElement>('zipBtn');
+const engineSel = $<HTMLSelectElement>('engineSel');
+const engineSteps = $<HTMLDivElement>('engineSteps');
 const downloadBtn = $<HTMLButtonElement>('download');
 const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-mode]'));
 const toggleBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-toggle]'));
@@ -962,6 +965,18 @@ function engineStatus(state: string, log: string) {
 	engineLog.textContent = log;
 }
 
+let target: EngineTarget = engineById(DEFAULT_ENGINE);
+
+function renderEngine() {
+	target = engineById(engineSel.value);
+	engineSteps.textContent = `${statusLabel(target.status)} ${target.note}\n${target.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`;
+	engineSteps.style.whiteSpace = 'pre-wrap';
+	// 没有源码的目标不提供"安装"，只提供契约包
+	installBtn.hidden = !target.hasSource || !pickerSupported();
+	zipBtn.hidden = target.hasSource && pickerSupported();
+	engineStatus(target.status === 'planned' ? '[PLANNED]' : '[READY]', target.hasSource ? '等待选择工目录。' : '该引擎只有契约，导出资产包后按步骤接入。');
+}
+
 async function installToProject() {
 	if (!pickerSupported()) {
 		engineStatus('[NO-PICKER]', '当前浏览器不支持目录写入，请下载扩展 ZIP 手工放进工程。');
@@ -973,7 +988,7 @@ async function installToProject() {
 		projectDir = dir;
 		engineStatus('[WRITE]', `读取安装包 ${PACKAGE_FILES.length} 个文件…`);
 		const files = await fetchPackage();
-		const report = await installInto(dir, files);
+		const report = await installInto(dir, files, target.installPath);
 		installed = { installId: report.installId, packageHash: report.packageHash };
 		engineStatus('[WRITTEN]', `已写入 ${report.written.length} 个，未变 ${report.unchanged.length} 个。等待打开工程。`);
 		startReceiptPolling();
@@ -1001,7 +1016,52 @@ function startReceiptPolling() {
 	}, 3000);
 }
 
+/** 没有适配源码的引擎：给契约包，让用户按 README 自己接。 */
+async function downloadContractBundle() {
+	if (!last || !lastAtlases) { engineStatus('[NO-ASSET]', '先烘焙一个模型，再导出契约包。'); return; }
+	const toPng = (canvas: HTMLCanvasElement): Promise<Uint8Array> =>
+		new Promise(resolve => canvas.toBlob(async b => resolve(new Uint8Array(await b!.arrayBuffer())), 'image/png'));
+	const manifest = buildManifest(last.spec, input?.name ?? 'asset', lastAtlases.albedo, lastAtlases.normal);
+	const readme = [
+		`Impostor Studio · 契约包 · ${target.name}`,
+		'',
+		`状态 ${statusLabel(target.status)}：${target.note}`,
+		'',
+		'## 接入步骤',
+		...target.steps.map((s, i) => `${i + 1}. ${s}`),
+		'',
+		'## 文件',
+		'- impostor_data.json  ImpostorSpec（packed / silhouette / radius / center）',
+		'- *.impostor          引擎无关清单（版本、方向域、图集、条带、通道、运行配置）',
+		'- albedo_alpha.png    RGB sRGB，A 覆盖率',
+		'- normal_depth.png    RGB 对象空间法线 n*0.5+0.5，A 深度 (Z-R)/2R，1 表示无效',
+		'- impostor.glsl       参考材质（GLSL3）',
+		'',
+		'## 必须遵守的约定',
+		'- 索引 k = j*grid + i，j 从图像底部数',
+		'- 条带每行 4 bit，左 0..15/32，右 (q+17)/32，空行 (15,0)',
+		'- albedo 已 sRGB 编码：GPU 采样通常自动解码，不要再手动解一次',
+		'- 深度 1 是无效哨兵，视差查表要退回平面，不能当真实表面',
+	].join('\n');
+	const zip = buildZip([
+		{ name: 'albedo_alpha.png', data: await toPng(canvases.albedo) },
+		{ name: 'normal_depth.png', data: await toPng(canvases.normal) },
+		{ name: 'impostor_data.json', data: new TextEncoder().encode(JSON.stringify(last.spec, null, 2)) },
+		{ name: `${manifest.identity.assetId}.impostor`, data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) },
+		{ name: 'impostor.glsl', data: new TextEncoder().encode(`// vert\n${IMPOSTOR_VERT}\n\n// frag\n${IMPOSTOR_FRAG}\n`) },
+		{ name: 'README.txt', data: new TextEncoder().encode(readme) },
+	]);
+	const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = `impostor-${target.id}.zip`;
+	a.click();
+	URL.revokeObjectURL(url);
+	engineStatus('[CONTRACT]', `已导出契约包：${target.name}`);
+}
+
 async function downloadExtensionZip() {
+	if (!target.hasSource) { await downloadContractBundle(); return; }
 	const files = await fetchPackage();
 	const entries = files.map(f => ({ name: `${PACKAGE_ROOT}/${f.path}`, data: f.bytes }));
 	const zip = buildZip(entries.concat([{ name: `${PACKAGE_ROOT}/package.json`, data: new TextEncoder().encode(JSON.stringify({ name: 'com.yedan.impostor-studio', version: '0.1.0', unity: '2022.3' }, null, 2)) }]));
@@ -1013,12 +1073,20 @@ async function downloadExtensionZip() {
 	URL.revokeObjectURL(url);
 }
 
+for (const e of ENGINES) {
+	const o = document.createElement('option');
+	o.value = e.id;
+	o.textContent = `${e.name}`;
+	engineSel.appendChild(o);
+}
+engineSel.value = DEFAULT_ENGINE;
+engineSel.addEventListener('change', renderEngine);
+renderEngine();
+
 installBtn.addEventListener('click', () => void installToProject());
 zipBtn.addEventListener('click', () => void downloadExtensionZip());
 if (!pickerSupported()) {
-	installBtn.hidden = true;
-	zipBtn.hidden = false;
-	engineStatus('[NO-PICKER]', '当前浏览器不支持目录写入。下载扩展 ZIP，放到工程的 Packages/ 下。');
+	engineStatus('[NO-PICKER]', '当前浏览器不支持目录写入。下载扩展 ZIP，放到工程的对应目录。');
 }
 
 syncRange();

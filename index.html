@@ -463,7 +463,9 @@
       <section class="group" id="engineGroup">
         <div class="group-head"><span>07 引擎集成</span><span class="mono" id="engineState">未连接</span></div>
         <div class="group-body">
-          <button id="installBtn" class="btn">选择 Unity 工程并安装</button>
+          <select id="engineSel" aria-label="目标引擎"></select>
+          <div class="insp-read" id="engineSteps" style="border-top:0;padding:2px 0 4px">—</div>
+          <button id="installBtn" class="btn">选择工程并安装</button>
           <button id="zipBtn" class="btn ghost" hidden>下载扩展 ZIP</button>
           <div class="insp-read" id="engineLog" style="border-top:0;padding:4px 0 0">未选择工程。安装后这里显示引擎回执。</div>
         </div>

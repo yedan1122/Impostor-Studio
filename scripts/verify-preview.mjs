@@ -116,16 +116,18 @@ const run = await withPage(
 			atlasLock.hit = el;
 		}
 
-		const engine = await evaluate(`(() => {
+		const engine = await evaluate(`(async () => {
+			const sel = document.getElementById('engineSel');
 			const btn = document.getElementById('installBtn');
 			const zip = document.getElementById('zipBtn');
-			return {
-				group: !!document.getElementById('engineGroup'),
-				state: document.getElementById('engineState').textContent,
-				installVisible: !btn.hidden,
-				zipVisible: !zip.hidden,
-				picker: typeof window.showDirectoryPicker === 'function',
-			};
+			const options = Array.from(sel.options).map(o => o.textContent);
+			const first = { install: !btn.hidden, state: document.getElementById('engineState').textContent };
+			// 切到一个只有契约的引擎：安装按钮应消失，只留导出
+			sel.value = 'unreal'; sel.dispatchEvent(new Event('change'));
+			await new Promise(r => setTimeout(r, 120));
+			const planned = { install: !btn.hidden, zip: !zip.hidden, state: document.getElementById('engineState').textContent, steps: document.getElementById('engineSteps').textContent.slice(0, 40) };
+			sel.value = 'unity-urp'; sel.dispatchEvent(new Event('change'));
+			return { group: !!document.getElementById('engineGroup'), options, first, planned, picker: typeof window.showDirectoryPicker === 'function' };
 		})()`);
 
 		const singleFrame = await evaluate(`(async () => {
@@ -265,7 +267,7 @@ const checks = [
 	['点导航格子锁定检查器', /锁定/.test(run.atlasLock.locked) && /cell \(0, 7\)/.test(run.atlasLock.read), JSON.stringify(run.atlasLock)],
 	['地面是世界网格不是圆盘，可开关', run.ground.found && run.ground.segs >= 2 && run.ground.hidden, JSON.stringify(run.ground)],
 	['关闭混合时帧面板只报一帧', /第 \d+ 帧/.test(run.singleFrame.info) && !/帧 ·/.test(run.singleFrame.info), run.singleFrame.info],
-	['引擎集成面板按能力显示入口', run.engine.group && run.engine.installVisible && run.engine.state.length > 0, JSON.stringify({ picker: run.engine.picker, state: run.engine.state, zip: run.engine.zipVisible })],
+	['引擎可选且按状态给入口', run.engine.group && run.engine.options.length >= 5 && run.engine.first.install && !run.engine.planned.install && run.engine.planned.zip, JSON.stringify({ options: run.engine.options.length, planned: run.engine.planned.state })],
 	['条带档 = 最近帧无视差', run.modes.strips.blend === false && run.modes.strips.parallax === 0, JSON.stringify(run.modes.strips)],
 	['混合档 = 三帧无视差', run.modes.blend.blend === true && run.modes.blend.parallax === 0, JSON.stringify(run.modes.blend)],
 	['视差档 = 三帧单步', run.modes.parallax.blend === true && run.modes.parallax.parallax === 1, JSON.stringify(run.modes.parallax)],

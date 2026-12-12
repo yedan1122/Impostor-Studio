@@ -62,14 +62,14 @@ async function ensureDir(root: FileSystemDirectoryHandle, parts: string[]): Prom
 }
 
 /** 写入 → 读回比对 → 最后写完成标记。任何一步失败都不写标记。 */
-export async function installInto(root: FileSystemDirectoryHandle, files: PackageFile[]): Promise<InstallReport> {
+export async function installInto(root: FileSystemDirectoryHandle, files: PackageFile[], rootPath = PACKAGE_ROOT): Promise<InstallReport> {
 	const hash = packageHash(files);
 	const report: InstallReport = { installId: `inst-${hash.slice(0, 8)}`, packageHash: hash, written: [], unchanged: [], conflicts: [] };
 
 	for (const file of files) {
 		const parts = file.path.split('/');
 		const name = parts.pop()!;
-		const dir = await ensureDir(root, [PACKAGE_ROOT, ...parts].flatMap(p => p.split('/')));
+		const dir = await ensureDir(root, [rootPath, ...parts].flatMap(p => p.split('/')));
 		const existing = await readIfExists(dir, name);
 		if (existing) {
 			const same = existing.length === file.bytes.length && hashBytes(existing) === hashBytes(file.bytes);
