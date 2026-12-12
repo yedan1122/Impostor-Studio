@@ -41,6 +41,7 @@ export class Preview {
 	private textures: THREE.Texture[] = [];
 	private albedoTex: THREE.DataTexture | null = null;
 	private hasLoaded = false;
+	private blendOn = true;
 	private ground: { group: THREE.Object3D; axes: THREE.LineSegments | null } | null = null;
 	private raf = 0;
 	private mode: PreviewMode = 'parallax';
@@ -230,8 +231,22 @@ export class Preview {
 		});
 	}
 
+	/** 立刻渲染一帧并回读：drawImage 依赖 preserveDrawingBuffer，读之前先画一次最稳。 */
+	sampleAt(u: number, v: number): number[] {
+		this.renderer.render(this.scene, this.camera);
+		const c = this.renderer.domElement;
+		const tmp = document.createElement('canvas');
+		tmp.width = c.width;
+		tmp.height = c.height;
+		const ctx = tmp.getContext('2d')!;
+		ctx.drawImage(c, 0, 0);
+		const d = ctx.getImageData(Math.round(u * c.width), Math.round(v * c.height), 1, 1).data;
+		return [d[0], d[1], d[2], d[3]];
+	}
+
 	/** 只改材质参数，不重烤。 */
-	setRuntime(opts: { blend?: boolean; parallax?: 0 | 1 | 2; cutout?: number }) {
+	setRuntime(opts: { blend?: boolean; parallax?: 0 | 1 | 2; cutout?: number; lit?: boolean }) {
+		if (opts.blend !== undefined) this.blendOn = opts.blend;
 		this.impostor?.setOptions(opts);
 	}
 
@@ -280,6 +295,12 @@ export class Preview {
 		const by = clamp(Math.floor(gy), 0, g1 - 1);
 		const tx = clamp(gx - bx, 0, 1);
 		const ty = clamp(gy - by, 0, 1);
+		// 关闭混合时着色器只取最近帧，这里也必须只报一帧，否则面板显示三帧而实际是一帧
+		if (!this.blendOn) {
+			const ni0 = clamp(Math.round(gx), 0, g1);
+			const nj0 = clamp(Math.round(gy), 0, g1);
+			return { cells: [{ i: ni0, j: nj0, w: 1 }], nearest: { i: ni0, j: nj0 }, grid: this.grid };
+		}
 		const cells = [
 			{ i: bx, j: by, w: 1 - Math.max(tx, ty) },
 			{ i: bx + (tx > ty ? 1 : 0), j: by + (tx > ty ? 0 : 1), w: Math.abs(tx - ty) },

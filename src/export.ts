@@ -35,17 +35,19 @@ export async function exportGLB(
 	const normalTex = canvasTexture(normalRgba, size, false);
 	normalTex.name = normalName;
 
+	const rt = spec.runtime ?? { blend: true, cutout: 0.4, parallaxSteps: 1, mips: true };
 	const material = new THREE.MeshStandardMaterial({
 		map: albedoTex,
 		// 法线/深度图集挂到 normalMap 槽位，只为随 GLB 一起搬走；标准材质不该拿它照明
 		normalMap: normalTex,
-		alphaTest: 0.5,
+		alphaTest: rt.cutout,
 		roughness: 1,
 		metalness: 0,
 		name: 'impostor_material',
 	});
 	// 标准材质不认条带裁切，参数留在 userData 里，运行时按 spec 重建
-	material.userData.impostor = { cutout: 0.5, blend: 1, parallax: spec.parallaxSteps };
+	// 用资产自身的运行配置，不再硬写 0.5 / 1
+	material.userData.impostor = { cutout: rt.cutout, blend: rt.blend ? 1 : 0, parallax: rt.parallaxSteps, mips: rt.mips };
 
 	const mesh = new THREE.Mesh(createStripGeometry(spec.radius, spec.rows), material);
 	mesh.name = 'impostor';

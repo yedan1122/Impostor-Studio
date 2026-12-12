@@ -311,10 +311,12 @@ async function bake() {
 			grid: p.grid,
 			cellPx: p.cellPx,
 			rows: p.rows,
+			runtime: { blend: p.blend, cutout: p.cutout, parallaxSteps: p.parallax, mips: inspMips.checked },
 			onStage: (stage) => {
 				taskPhase(stage);
 				if (stage === 'bake') setStage('bake');
-				if (stage !== 'bake') taskProgress(1);
+				// 非采集阶段无法计数：清空进度条表示不定，不给假 100%
+				if (stage !== 'bake') taskFill.style.width = '0%';
 			},
 			shouldAbort: () => abortRequested,
 			onProgress: (done, total) => {
@@ -434,6 +436,7 @@ async function runBatch(models: File[], siblings: File[]) {
 				grid: p.grid,
 				cellPx: p.cellPx,
 				rows: p.rows,
+				runtime: { blend: p.blend, cutout: p.cutout, parallaxSteps: p.parallax, mips: inspMips.checked },
 				onProgress: (done, total) => {
 					setProgress(done, total);
 					setStatus(`批量 ${i + 1}/${models.length} · ${model.name} · ${Math.round((done / total) * 100)}%`, 'busy');
@@ -990,6 +993,17 @@ setDirty(false);
 		return batch.map(b => ({ name: b.name, radius: b.spec.radius, opaque: b.shares.opaque }));
 	},
 	batchSize: () => batch.length,
+	setLit: (on: boolean) => preview.setRuntime({ lit: on }),
+	sampleNow: (u: number, v: number) => preview.sampleAt(u, v),
+	samplePixel: (x: number, y: number) => {
+		const c = document.querySelector('#preview > canvas') as HTMLCanvasElement;
+		const tmp = document.createElement('canvas');
+		tmp.width = c.width; tmp.height = c.height;
+		const ctx = tmp.getContext('2d')!;
+		ctx.drawImage(c, 0, 0);
+		const d = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+		return [d[0], d[1], d[2], d[3]];
+	},
 	previewStats: () => {
 		const c = document.querySelector('#preview > canvas') as HTMLCanvasElement;
 		if (!c) return { nonBg: 0, total: 0 };

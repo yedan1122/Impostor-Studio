@@ -15,9 +15,9 @@ window.__budgetMatrix = () =>
 		grid, cellPx, ...checkBudget(grid, cellPx),
 	}));
 
-window.__exportCheck = async (url: string) => {
+window.__exportCheck = async (url: string, opts: { runtime?: { blend: boolean; cutout: number; parallaxSteps: 0 | 1 | 2; mips: boolean } } = {}) => {
 	const buffer = await (await fetch(url)).arrayBuffer();
-	const run = await runBake(buffer, BASE);
+	const run = await runBake(buffer, { ...BASE, ...(opts.runtime ? { runtime: opts.runtime } : {}) });
 	const albedo = toRGBA8(run.raw.albedo, true);
 	const normal = toRGBA8(run.raw.normalDepth, false);
 	const glb = await exportGLB(run.spec, albedo, normal, run.raw.size);
@@ -45,6 +45,7 @@ window.__exportCheck = async (url: string) => {
 		expectedRows: run.spec.rows,
 		images: (reload.parser?.json as { images?: unknown[] })?.images?.length ?? 0,
 		extrasKeys: extras ? Object.keys(extras) : [],
+		extrasRuntime: extras?.runtime ?? null,
 	};
 };
 

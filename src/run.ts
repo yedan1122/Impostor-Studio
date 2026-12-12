@@ -18,6 +18,8 @@ export interface RunOptions extends Partial<BakeOptions> {
 	axis?: AxisPreset;
 	format?: string;
 	siblings?: File[];
+	/** 资产默认运行配置，写进 spec；导出与引擎导入都以它为准。 */
+	runtime?: { blend: boolean; cutout: number; parallaxSteps: 0 | 1 | 2; mips: boolean };
 	/** 阶段回调：解析 / 采集 / 整理图集 / 装配，界面据此显示真实进度。 */
 	onStage?: (stage: RunStage) => void;
 	/** 返回 true 就在下一个阶段边界抛出 AbortError。同步段内部无法打断，只能等它结束。 */
@@ -175,7 +177,8 @@ export async function runBakeScene(scene: THREE.Object3D, opts: RunOptions = {})
 		packed,
 		silhouette,
 		atlas: { cellPx: raw.cellPx, albedo: 'albedo_alpha.png', normalDepth: 'normal_depth.png' },
-		parallaxSteps: 1,
+		parallaxSteps: opts.runtime?.parallaxSteps ?? 1,
+		runtime: opts.runtime ?? { blend: true, cutout: 0.4, parallaxSteps: 1, mips: true },
 		source: {
 			format: opts.format ?? 'glb',
 			unitScale: subject.unitScale,

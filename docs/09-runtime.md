@@ -58,6 +58,12 @@ vec3 Pk = P - v * (dot(P, fk) / max(dot(v, fk), 0.05));
 vec2 uv = vec2(dot(Pk, rk), dot(Pk, uk)) / (2.0 * R) + 0.5;
 ```
 
+## 色彩与相机
+
+albedo 图集是 sRGB 纹理，由 GPU 在采样时解码（three 对 UNSIGNED_BYTE + sRGB 使用 SRGB8_ALPHA8）。着色器**不要**再手动 `srgbToLinear`，否则解码两次。输出端仍要 `linearToSrgb`，因为 `ShaderMaterial` 不走 three 的输出编码。
+
+正交相机单独分支：`uOrtho` 为 1 时视线取 uniform `uViewDirObj`（相机朝向在对象空间的方向），不再用 `cameraPosition` 逐点求射线。`onBeforeRender` 里按 `camera.isOrthographicCamera` 自动切换。
+
 ## 深度哨兵与 roll
 
 烘焙出的空像素深度标成 **1**，不是 0。0 是球面正面的合法深度，视差会把它当成实体，把背景采样拉进画面。运行时遇到 `depth >= 0.999` 直接退回平面查表。

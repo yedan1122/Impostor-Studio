@@ -116,6 +116,15 @@ const run = await withPage(
 			atlasLock.hit = el;
 		}
 
+		const singleFrame = await evaluate(`(async () => {
+			const b = document.getElementById('blend'); b.value = 'nearest'; b.dispatchEvent(new Event('change'));
+			await new Promise(r => setTimeout(r, 250));
+			const info = document.getElementById('frameInfo').textContent;
+			b.value = 'blend'; b.dispatchEvent(new Event('change'));
+			await new Promise(r => setTimeout(r, 250));
+			return { info };
+		})()`);
+
 		const ground = await evaluate(`(async () => {
 			const find = () => { let n = null; window.__impostor.debugScene().traverse(o => { if (o.name === '__grid') n = o; }); return n; };
 			const g = find();
@@ -214,7 +223,7 @@ const run = await withPage(
 			};
 		})()`);
 
-		return { size1, size2, controls, stats, errorsTotal: errors.length, errorsBeforeFailure, firstError: (errors[0] ?? '').split('\n')[0], wireObjects, atlasLock, ground, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, failure, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
+		return { size1, size2, controls, stats, errorsTotal: errors.length, errorsBeforeFailure, firstError: (errors[0] ?? '').split('\n')[0], wireObjects, atlasLock, singleFrame, ground, dirty, cancelled, atlas, modes, dirtyKept, rowsOptions, fullCard, inspector, restore, camera, failure, diffWire: !base.equals(wire), diffGhost: !wire.equals(ghost) };
 	},
 );
 
@@ -243,6 +252,7 @@ const checks = [
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
 	['点导航格子锁定检查器', /锁定/.test(run.atlasLock.locked) && /cell \(0, 7\)/.test(run.atlasLock.read), JSON.stringify(run.atlasLock)],
 	['地面是世界网格不是圆盘，可开关', run.ground.found && run.ground.segs >= 2 && run.ground.hidden, JSON.stringify(run.ground)],
+	['关闭混合时帧面板只报一帧', /第 \d+ 帧/.test(run.singleFrame.info) && !/帧 ·/.test(run.singleFrame.info), run.singleFrame.info],
 	['条带档 = 最近帧无视差', run.modes.strips.blend === false && run.modes.strips.parallax === 0, JSON.stringify(run.modes.strips)],
 	['混合档 = 三帧无视差', run.modes.blend.blend === true && run.modes.blend.parallax === 0, JSON.stringify(run.modes.blend)],
 	['视差档 = 三帧单步', run.modes.parallax.blend === true && run.modes.parallax.parallax === 1, JSON.stringify(run.modes.parallax)],

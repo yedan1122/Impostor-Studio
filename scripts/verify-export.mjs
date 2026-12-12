@@ -9,10 +9,12 @@ fs.copyFileSync('C:/Users/yedan/kvy-ref/CommonTree_1.glb', 'artifacts/ref/subjec
 const out = await withPage({}, async ({ evaluate, errors }) => {
 	const budget = await evaluate('window.__budgetMatrix()');
 	const exp = await evaluate('window.__exportCheck("/artifacts/ref/subject.glb")');
-	return { budget, exp, errors };
+	// 资产运行配置必须跟着走：这里刻意用与默认不同的值
+	const expRt = await evaluate('window.__exportCheck("/artifacts/ref/subject.glb", { runtime: { blend: false, cutout: 0.45, parallaxSteps: 2, mips: false } })');
+	return { budget, exp, expRt, errors };
 });
 
-const { budget, exp } = out;
+const { budget, exp, expRt } = out;
 const expect = {
 	'4x128': 'allow', '4x256': 'allow', '8x128': 'allow', '8x256': 'allow',
 	'8x512': 'warn', '16x256': 'warn', '16x512': 'reject',
@@ -37,6 +39,7 @@ const checks = [
 	['spec 深度相等', exp.specEqual === true],
 	['内嵌图集 2 张', exp.images === 2],
 	['GLB 有内容', exp.glbBytes > 1000],
+	['运行配置随资产导出（parallax 2 / cutout 0.45）', expRt.extrasRuntime?.parallaxSteps === 2 && expRt.extrasRuntime?.cutout === 0.45 && expRt.extrasRuntime?.blend === false, JSON.stringify(expRt.extrasRuntime)],
 ];
 for (const [name, ok] of checks) {
 	if (!ok) failed++;

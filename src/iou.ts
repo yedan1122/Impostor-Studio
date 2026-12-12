@@ -91,7 +91,8 @@ export async function measureIoU(buffer: ArrayBuffer, opts: MeasureOptions = {})
 		renderer.render(scene, camera);
 		renderer.readRenderTargetPixels(rt, 0, 0, RES, RES, buf as unknown as Uint8Array);
 		const a = new Uint8Array(RES * RES);
-		for (let i = 0; i < RES * RES; i++) a[i] = buf[i * 4 + 3] > 127 ? 1 : 0;
+		// 与 shader 默认 cutout 0.4 对齐（102/255），原来用 0.5 会漏掉已显示的片元
+		for (let i = 0; i < RES * RES; i++) a[i] = buf[i * 4 + 3] > 102 ? 1 : 0;
 		return a;
 	};
 

@@ -14,6 +14,8 @@ export interface ImpostorSpec {
 	silhouette: number[];
 	atlas: { cellPx: number; albedo: string; normalDepth: string };
 	parallaxSteps: number;
+	/** 资产默认运行配置：进引擎后按这份配置建材质，不读界面当前值。 */
+	runtime?: { blend: boolean; cutout: number; parallaxSteps: 0 | 1 | 2; mips: boolean };
 	source: { format: string; unitScale: number; unitScaleMode: string };
 }
 

@@ -28,7 +28,9 @@ out vec3 vNormalObj;
 out float vViewZ;
 void main() {
 	vUv = uv;
-	vNormalObj = normal;
+	// normal 是子网格局部空间；位置过 modelViewMatrix，法线必须用逆转置矩阵进同一空间。
+	// 子网格带旋转或非均匀缩放时，不转换会得到方向错误的法线图集。
+	vNormalObj = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
 	vec4 mv = modelViewMatrix * vec4(position, 1.0);
 	vViewZ = -mv.z;
 	gl_Position = projectionMatrix * mv;

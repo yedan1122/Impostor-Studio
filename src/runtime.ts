@@ -185,6 +185,8 @@ uniform float uParallaxOn;
 uniform int uSteps;
 uniform float uLit;
 uniform vec3 uLightDir;
+uniform float uOrtho;      // 1 = 正交相机，视线方向处处相同
+uniform vec3 uViewDirObj;  // 正交时相机朝向在对象空间的方向
 uniform float uMaxGrad;
 uniform mat4 uInvModel;
 uniform mat4 uModel;
@@ -244,7 +246,8 @@ vec2 offsetOf(vec3 v, vec3 f, vec3 r, vec3 u) {
 
 void main() {
 	vec3 camObj = (uInvModel * vec4(cameraPosition, 1.0)).xyz;
-	vec3 v = normalize(camObj - vP);
+	// 透视用逐点射线；正交相机没有会聚点，视线处处平行
+	vec3 v = uOrtho > 0.5 ? normalize(uViewDirObj) : normalize(camObj - vP);
 
 	vec3 fA, rA, uA, fB, rB, uB, fC, rC, uC;
 	basisOf(vCellA.xy, fA, rA, uA);
@@ -294,8 +297,9 @@ void main() {
 	float aC = cC.a * inC.x * inC.y * vCellC.z;
 	float alpha = aA + aB + aC;
 	if (alpha < uCutout) discard;
-	// 图集是 sRGB 编码的，采样后手动解码
-	vec3 rgb = srgbToLinear((cA.rgb * aA + cB.rgb * aB + cC.rgb * aC) / max(alpha, 1e-4));
+	// 不要再手动解码：纹理标了 SRGBColorSpace，three 用 SRGB8_ALPHA8 上传，采样时 GPU 已经解码。
+	// 之前这里又调了一次 srgbToLinear，等于解码两次，画面整体偏暗。
+	vec3 rgb = (cA.rgb * aA + cB.rgb * aB + cC.rgb * aC) / max(alpha, 1e-4);
 
 	if (uLit > 0.5) {
 		vec3 nA = textureGrad(uNormalDepth, atlasUV(vCellA.xy, uvA), gxA, gyA).rgb * 2.0 - 1.0;
@@ -423,6 +427,8 @@ export function createImpostor(
 			uLit: { value: opts.lit === false ? 0 : 1 },
 			uWire: { value: opts.wire ? 1 : 0 },
 			uLightDir: { value: new THREE.Vector3(0.4, 0.8, 0.5).normalize() },
+			uOrtho: { value: 0 },
+			uViewDirObj: { value: new THREE.Vector3(0, 0, -1) },
 			// 一个 cell 宽 1/grid，留 8 倍余量：最粗的 mip 不会跨到隔壁视角
 			uMaxGrad: { value: 1 / (spec.grid * 8) },
 			uInvModel: { value: new THREE.Matrix4() },
@@ -454,9 +460,16 @@ export function createImpostor(
 	wireMesh.renderOrder = 10;
 
 	// three 的 ShaderMaterial 不注入这两个矩阵，每帧自己更新
-	mesh.onBeforeRender = () => {
+	mesh.onBeforeRender = (_r, _s, camera) => {
 		material.uniforms.uInvModel.value.copy(mesh.matrixWorld).invert();
 		material.uniforms.uModel.value.copy(mesh.matrixWorld);
+		const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true;
+		material.uniforms.uOrtho.value = ortho ? 1 : 0;
+		if (ortho) {
+			const dir = new THREE.Vector3();
+			camera.getWorldDirection(dir);
+			material.uniforms.uViewDirObj.value.copy(dir).transformDirection(material.uniforms.uInvModel.value).normalize();
+		}
 	};
 
 	return {
