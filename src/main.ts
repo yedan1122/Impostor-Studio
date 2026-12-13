@@ -32,7 +32,7 @@ const hudCell = $<HTMLSpanElement>('hudCell');
 const hudRadius = $<HTMLSpanElement>('hudRadius');
 const hudOpaque = $<HTMLSpanElement>('hudOpaque');
 const hudStrips = $<HTMLSpanElement>('hudStrips');
-const framesPanel = $<HTMLDivElement>('frames');
+const analyzer = $<HTMLDivElement>('analyzer');
 const frameInfo = $<HTMLSpanElement>('frameInfo');
 const miniAlbedo = $<HTMLCanvasElement>('miniAlbedo');
 const miniNormal = $<HTMLCanvasElement>('miniNormal');
@@ -40,7 +40,13 @@ const mapAlbedo = $<HTMLCanvasElement>('mapAlbedo');
 const mapNormal = $<HTMLCanvasElement>('mapNormal');
 const weightsEl = $<HTMLDivElement>('weights');
 const hudScaleBar = $<HTMLSpanElement>('hudScale');
-const framesResize = $<HTMLDivElement>('framesResize');
+const analyzerHead = $<HTMLDivElement>('analyzerHead');
+const anCollapse = $<HTMLButtonElement>('anCollapse');
+const anMapsBtn = $<HTMLButtonElement>('anMapsBtn');
+const anState = $<HTMLSpanElement>('anState');
+const anAlbedoCell = $<HTMLSpanElement>('anAlbedoCell');
+const anNormalCell = $<HTMLSpanElement>('anNormalCell');
+const mapsBox = $<HTMLDivElement>('maps');
 const bench = $<HTMLDivElement>('bench');
 const inspector = $<HTMLDivElement>('inspector');
 const inspCanvas = $<HTMLCanvasElement>('inspCanvas');
@@ -369,7 +375,7 @@ async function bake() {
 		const s = result.spec;
 		empty.classList.add('off');
 		hud.classList.remove('off');
-		framesPanel.classList.remove('off');
+		analyzer.classList.remove('off');
 		startFrames();
 		drawInspector();
 		hudGrid.textContent = String(s.grid);
@@ -563,7 +569,6 @@ advToggle.addEventListener('click', () => {
 	const open = runtimeBody.hidden;
 	runtimeBody.hidden = !open;
 	advToggle.setAttribute('aria-expanded', String(open));
-	advToggle.textContent = open ? '收起高级参数' : '高级参数';
 });
 
 for (const el of [fileInput, fileInput2]) {
@@ -662,7 +667,7 @@ let frameState: { grid: number; cells: Array<{ i: number; j: number; w: number }
  * 这是这套工具唯一值得记住的图形语言——索引空间本身就是菱形（i+j 与 i-j），
  * 不是装饰，换个摆放方式就读不出"第几帧在哪个方向"。
  */
-function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: number, active: Array<{ i: number; j: number; w: number }>) {
+function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: number, active: Array<{ i: number; j: number; w: number }>, hover: { i: number; j: number } | null = null, locked: { i: number; j: number } | null = null) {
 	const S = canvas.width;
 	const ctx = canvas.getContext('2d')!;
 	ctx.clearRect(0, 0, S, S);
@@ -679,6 +684,21 @@ function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: nu
 			ctx.rotate(Math.PI / 4);
 			ctx.imageSmoothingEnabled = false;
 			ctx.drawImage(src, i * cell, (grid - 1 - j) * cell, cell, cell, -step * 0.78, -step * 0.78, step * 1.56, step * 1.56);
+			const isLocked = locked && locked.i === i && locked.j === j;
+			if (isLocked) {
+				ctx.save();
+				ctx.setLineDash([3, 2]);
+				ctx.strokeStyle = 'rgba(232,185,137,.95)';
+				ctx.lineWidth = 1.5;
+				ctx.strokeRect(-step * 0.86, -step * 0.86, step * 1.72, step * 1.72);
+				ctx.restore();
+			}
+			const isHover = hover && hover.i === i && hover.j === j;
+			if (isHover) {
+				ctx.strokeStyle = viewInk(1);
+				ctx.lineWidth = 2;
+				ctx.strokeRect(-step * 0.86, -step * 0.86, step * 1.72, step * 1.72);
+			}
 			const w = active.find(c => c.i === i && c.j === j)?.w ?? 0;
 			if (w > 0.02) {
 				ctx.strokeStyle = viewInk(0.35 + 0.65 * w);
@@ -720,38 +740,140 @@ function applyHudScale() {
 		c.style.width = `${m}px`;
 		c.style.height = `${m}px`;
 	}
-	for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
+	// 图集：悬停高亮同一格，点击锁定检查器
+for (const canvas of [miniAlbedo, miniNormal]) {
+	canvas.addEventListener('pointermove', (e) => {
+		if (!last) return;
+		const cell = cellFromDiamond(canvas, e);
+		if (cell) setHover(cell);
+	});
+	canvas.addEventListener('pointerleave', () => setHover(null));
+	canvas.addEventListener('click', (e) => {
+		const cell = cellFromDiamond(canvas, e);
+		if (cell) lockTo(cell.i, cell.j);
+	});
+}
+// 半球：悬停时高亮对应的图集格
+$<HTMLElement>('projectionGraphic').addEventListener('pointermove', (e) => {
+	const node = (e.target as Element).closest?.('circle[data-frame]') as SVGCircleElement | null;
+	if (!node) return;
+	setHover({ i: Number(node.dataset.i), j: Number(node.dataset.j) });
+});
+$<HTMLElement>('projectionGraphic').addEventListener('pointerleave', () => setHover(null));
+// 权重行：悬停联动三视图，点击锁定
+weightsEl.addEventListener('mouseover', (e) => {
+	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
+	if (row?.dataset.i) setHover({ i: Number(row.dataset.i), j: Number(row.dataset.j) });
+});
+weightsEl.addEventListener('mouseleave', () => setHover(null));
+weightsEl.addEventListener('click', (e) => {
+	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
+	if (row?.dataset.i) lockTo(Number(row.dataset.i), Number(row.dataset.j));
+});
+
+for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
 		b.classList.toggle('on', Math.abs(Number(b.dataset.scale) - hudScale) < 0.01);
 	}
 	localStorage.setItem('impostor.hudScale', String(hudScale));
 	paintFrames();
 }
 
+// 图集：悬停高亮同一格，点击锁定检查器
+for (const canvas of [miniAlbedo, miniNormal]) {
+	canvas.addEventListener('pointermove', (e) => {
+		if (!last) return;
+		const cell = cellFromDiamond(canvas, e);
+		if (cell) setHover(cell);
+	});
+	canvas.addEventListener('pointerleave', () => setHover(null));
+	canvas.addEventListener('click', (e) => {
+		const cell = cellFromDiamond(canvas, e);
+		if (cell) lockTo(cell.i, cell.j);
+	});
+}
+// 半球：悬停时高亮对应的图集格
+$<HTMLElement>('projectionGraphic').addEventListener('pointermove', (e) => {
+	const node = (e.target as Element).closest?.('circle[data-frame]') as SVGCircleElement | null;
+	if (!node) return;
+	setHover({ i: Number(node.dataset.i), j: Number(node.dataset.j) });
+});
+$<HTMLElement>('projectionGraphic').addEventListener('pointerleave', () => setHover(null));
+// 权重行：悬停联动三视图，点击锁定
+weightsEl.addEventListener('mouseover', (e) => {
+	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
+	if (row?.dataset.i) setHover({ i: Number(row.dataset.i), j: Number(row.dataset.j) });
+});
+weightsEl.addEventListener('mouseleave', () => setHover(null));
+weightsEl.addEventListener('click', (e) => {
+	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
+	if (row?.dataset.i) lockTo(Number(row.dataset.i), Number(row.dataset.j));
+});
+
 for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
 	b.addEventListener('click', () => { hudScale = Number(b.dataset.scale); applyHudScale(); });
 }
-framesResize.addEventListener('pointerdown', (e) => {
+// 拖动整个分析器（标题栏），位置持久化
+analyzerHead.addEventListener('pointerdown', (e) => {
+	if ((e.target as HTMLElement).closest('button')) return;
 	e.preventDefault();
-	e.stopPropagation();
-	framesResize.setPointerCapture(e.pointerId);
+	analyzerHead.setPointerCapture(e.pointerId);
+	const rect = analyzer.getBoundingClientRect();
+	const host = previewHost.getBoundingClientRect();
 	const startX = e.clientX;
-	const start = hudScale;
+	const startY = e.clientY;
 	const move = (ev: PointerEvent) => {
-		hudScale = Math.min(2, Math.max(1, start + (ev.clientX - startX) / 128));
-		applyHudScale();
+		const x = Math.min(host.width - 80, Math.max(0, rect.left - host.left + ev.clientX - startX));
+		const y = Math.min(host.height - 40, Math.max(0, rect.top - host.top + ev.clientY - startY));
+		analyzer.style.left = `${x}px`;
+		analyzer.style.top = `${y}px`;
+		analyzer.style.right = 'auto';
+		analyzer.style.bottom = 'auto';
 	};
 	const up = () => {
-		framesResize.removeEventListener('pointermove', move);
-		framesResize.removeEventListener('pointerup', up);
+		analyzerHead.removeEventListener('pointermove', move);
+		analyzerHead.removeEventListener('pointerup', up);
+		localStorage.setItem('impostor.analyzerPos', JSON.stringify({ left: analyzer.style.left, top: analyzer.style.top }));
 	};
-	framesResize.addEventListener('pointermove', move);
-	framesResize.addEventListener('pointerup', up);
+	analyzerHead.addEventListener('pointermove', move);
+	analyzerHead.addEventListener('pointerup', up);
 });
-framesPanel.addEventListener('dblclick', (e) => {
-	if ((e.target as HTMLElement).closest('canvas')) return;
+try {
+	const saved = JSON.parse(localStorage.getItem('impostor.analyzerPos') ?? 'null');
+	if (saved?.left) { analyzer.style.left = saved.left; analyzer.style.top = saved.top; analyzer.style.right = 'auto'; analyzer.style.bottom = 'auto'; }
+} catch {}
+
+analyzerHead.addEventListener('dblclick', (e) => {
+	if ((e.target as HTMLElement).closest('button, canvas')) return;
 	hudScale = 1;
 	applyHudScale();
 });
+
+anCollapse.addEventListener('click', () => {
+	const collapsed = !analyzer.classList.contains('collapsed');
+	analyzer.classList.toggle('collapsed', collapsed);
+	anCollapse.textContent = collapsed ? '展开' : '收起';
+	anCollapse.setAttribute('aria-expanded', String(!collapsed));
+});
+anMapsBtn.addEventListener('click', () => {
+	const on = mapsBox.hidden;
+	mapsBox.hidden = !on;
+	anMapsBtn.setAttribute('aria-pressed', String(on));
+});
+
+let hoverCell: { i: number; j: number } | null = null;
+
+/** 三个视图共用同一个悬停格：这里是唯一的写入点。 */
+function setHover(cell: { i: number; j: number } | null) {
+	hoverCell = cell;
+	paintFrames();
+	const key = cell ? `${cell.i},${cell.j}` : '';
+	document.querySelectorAll<SVGCircleElement>('#projection .projection-points circle').forEach(n => {
+		n.classList.toggle('hover', key !== '' && n.dataset.frame === key);
+	});
+	for (const row of Array.from(weightsEl.querySelectorAll<HTMLElement>('.wrow'))) {
+		row.classList.toggle('hover', row.dataset.frame === key && key !== '');
+	}
+}
 
 function paintFrames() {
 	if (!frameState || !last) return;
@@ -762,8 +884,12 @@ function paintFrames() {
 	const topRow = grid - 1 - n.j;
 	const active = frameState.cells;
 
-	drawDiamond(miniAlbedo, canvases.albedo, grid, active);
-	drawDiamond(miniNormal, canvases.normal, grid, active);
+	const locked = insp.follow ? null : insp.locked;
+	drawDiamond(miniAlbedo, canvases.albedo, grid, active, hoverCell, locked);
+	drawDiamond(miniNormal, canvases.normal, grid, active, hoverCell, locked);
+	document.querySelectorAll<SVGCircleElement>('#projection .projection-points circle').forEach(n => {
+		n.classList.toggle('locked', !!locked && n.dataset.frame === `${locked.i},${locked.j}`);
+	});
 
 	// 定位图：整张图集，标出正在用的格子
 	for (const [map, src] of [[mapAlbedo, canvases.albedo], [mapNormal, canvases.normal]] as const) {
@@ -787,13 +913,17 @@ function paintFrames() {
 		const c = used[k];
 		if (!c) return `<div class="wrow"><span>${String.fromCharCode(65 + k)}</span><span>—</span><span class="bar"></span><span>—</span></div>`;
 		const pct = Math.round(c.w * 100);
-		return `<div class="wrow${k === 0 ? ' on' : ''}"><span>${String.fromCharCode(65 + k)}</span><span>(${c.i},${c.j})</span><span class="bar"><i style="width:${pct}%"></i></span><span>${c.w.toFixed(2)}</span></div>`;
+		return `<div class="wrow${k === 0 ? ' on' : ''}" data-frame="${c.i},${c.j}" data-i="${c.i}" data-j="${c.j}"><span>${String.fromCharCode(65 + k)}</span><span>(${c.i},${c.j})</span><span class="bar"><i style="width:${pct}%"></i></span><span>${c.w.toFixed(2)}</span></div>`;
 	});
 	weightsEl.innerHTML = rows3.join('');
 
-	frameInfo.textContent = used.length > 1
-		? `(${n.i},${n.j}) · ${used.length} 帧`
+	const shown = hoverCell ?? insp.locked ?? n;
+	anState.textContent = used.length > 1
+		? `(${n.i},${n.j}) · ${used.length} 帧 · ${used.map(c => c.w.toFixed(2)).join('/')}`
 		: `(${n.i},${n.j}) · 第 ${n.j * grid + n.i} 帧`;
+	anAlbedoCell.textContent = `(${shown.i},${shown.j})`;
+	anNormalCell.textContent = `(${shown.i},${shown.j})`;
+	frameInfo.textContent = anState.textContent;
 }
 
 function startFrames() {
@@ -812,23 +942,21 @@ function lockTo(i: number, j: number) {
 	setInspectorOpen(true);
 	drawInspector();
 }
-for (const canvas of [miniAlbedo, miniNormal]) {
-	canvas.addEventListener('click', (e) => {
-		if (!last) return;
-		const grid = last.spec.grid;
-		const rect = canvas.getBoundingClientRect();
-		const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
-		const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
-		const S = canvas.width;
-		const step = S / (grid * 2);
-		const dx = (x - S / 2) / step;
-		const dy = (y - S / 2) / step;
-		// 菱形坐标反解：dx = i-j, dy = i+j-(grid-1)
-		const i = Math.round((dx + dy + grid - 1) / 2);
-		const j = Math.round((dy - dx + grid - 1) / 2);
-		if (i < 0 || j < 0 || i >= grid || j >= grid) return;
-		lockTo(i, j);
-	});
+/** 菱形反解：屏幕点回到 (i,j)。三视图与点击共用这一份。 */
+function cellFromDiamond(canvas: HTMLCanvasElement, e: PointerEvent | MouseEvent): { i: number; j: number } | null {
+	if (!last) return null;
+	const grid = last.spec.grid;
+	const rect = canvas.getBoundingClientRect();
+	const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+	const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+	const S = canvas.width;
+	const step = S / (grid * 2);
+	const dx = (x - S / 2) / step;
+	const dy = (y - S / 2) / step;
+	const i = Math.round((dx + dy + grid - 1) / 2);
+	const j = Math.round((dy - dx + grid - 1) / 2);
+	if (i < 0 || j < 0 || i >= grid || j >= grid) return null;
+	return { i, j };
 }
 
 
