@@ -303,6 +303,54 @@
   .insp-read { padding: 8px 12px 10px; font-family: var(--font-mono); font-size: 13px; line-height: 1.5; color: var(--ink-2); border-top: 1px solid var(--line-soft); white-space: pre-wrap; }
   .insp-read b { color: var(--ink); font-weight: 600; }
 
+  /* ---------- 摄影机投影（独立于纹理检查器，收起后保留标题入口） ---------- */
+  .projection {
+    position: absolute; left: 12px; top: 12px; z-index: 3;
+    width: 276px; max-width: calc(100% - 24px); max-height: calc(100% - 64px);
+    display: flex; flex-direction: column; color: var(--view-ink);
+    background: rgba(17,22,28,.94); border: 1px solid var(--view-line); border-radius: 2px;
+  }
+  .projection[hidden], .projection [hidden] { display: none; }
+  .projection.large { width: 368px; }
+  .projection.collapsed { width: max-content; }
+  .projection-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex-shrink: 0; }
+  .projection-head strong { flex: 1; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .projection-head button {
+    font-family: var(--font-ui); font-size: 13px; line-height: 1.3; cursor: pointer;
+    min-height: 28px; padding: 3px 7px; border: 1px solid var(--view-line);
+    border-radius: 0; color: var(--view-ink); background: transparent;
+  }
+  .projection-head button:hover { border-color: var(--view-ink-2); background: #232c33; }
+  .projection-body { min-height: 0; overflow-y: auto; padding: 0 10px 10px; border-top: 1px solid var(--view-line); }
+  .projection-diagram { display: block; width: 100%; height: auto; overflow: visible; }
+  .projection-diagram path { fill: none; stroke-linejoin: round; }
+  .projection-equator { stroke: #77847e; stroke-width: 1; }
+  .projection-lattice { stroke: #56645f; stroke-width: .8; fill: none; }
+  .projection-triangle { fill: rgba(185,199,164,.22) !important; stroke: #b9c7a4; stroke-width: 1.8; pointer-events: none; }
+  .projection-points circle { fill: #98a79c; cursor: pointer; stroke: transparent; stroke-width: 8px; }
+  .projection-points circle:hover, .projection-points circle:focus { fill: var(--view-ink); stroke: rgba(220,225,219,.3); outline: none; }
+  .projection-points circle.active { fill: #d0dfb8; }
+  .projection-active-labels { font-family: var(--font-mono); font-size: 16px; font-weight: 600; fill: #d0dfb8; pointer-events: none; }
+  .projection-axes { font-family: var(--font-mono); font-size: 14px; fill: var(--view-ink-2); pointer-events: none; }
+  .projection-ray { stroke: var(--view-ink); stroke-width: 1; stroke-dasharray: 3 4; pointer-events: none; }
+  .projection-frustum { stroke: var(--view-ink); stroke-width: 1.6; pointer-events: none; }
+  .projection-camera { fill: var(--view-ink) !important; stroke: var(--view-bg-1); stroke-width: 1; pointer-events: none; }
+  .projection-camera-label { fill: var(--view-ink); font-family: var(--font-mono); font-size: 14px; font-weight: 600; pointer-events: none; }
+  .projection-effective { fill: var(--view-panel); stroke: #d0dfb8; stroke-width: 2; pointer-events: none; }
+  .projection-link { stroke: #e8b989; stroke-width: 1.6; stroke-dasharray: 3 3; pointer-events: none; }
+  .projection-origin { fill: var(--view-ink-2); pointer-events: none; }
+  .projection[data-below="true"] .projection-camera { fill: #e8b989 !important; }
+  .projection-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: -12px; color: var(--view-ink-2); font-size: 12px; }
+  .projection-legend .sample { color: #d0dfb8; }
+  .projection-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 8px; }
+  .projection-metrics div { display: flex; flex-direction: column; gap: 2px; }
+  .projection-metrics dt { color: var(--view-ink-2); font-size: 12px; }
+  .projection-metrics dd { margin: 0; font-family: var(--font-mono); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .projection-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--view-ink-2); }
+  #projectionDistance { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .projection-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--view-ink-2); }
+  .projection-note.warning { color: #e8b989; }
+
   /* ---------- 帧面板（贴在 3D 视口右下角） ---------- */
   .frames {
     position: absolute; right: 12px; bottom: 12px; z-index: 2;
@@ -557,6 +605,24 @@
         </div>
         <div id="skeleton" class="skeleton"><i></i><span id="skeletonText">解析模型…</span></div>
         <div id="bar" class="progress"><i id="barFill"></i></div>
+        <section id="projection" class="projection" aria-label="摄影机投影" hidden>
+          <div class="projection-head">
+            <strong>摄影机投影</strong>
+            <button id="projectionEnlarge" aria-pressed="false">放大</button>
+            <button id="projectionCollapse" aria-controls="projectionBody" aria-expanded="true">收起</button>
+          </div>
+          <div id="projectionBody" class="projection-body">
+            <div id="projectionGraphic"></div>
+            <div class="projection-legend"><span>◆ 摄影机 / 视锥</span><span class="sample">○ 采样方向 · A/B/C 混合帧</span></div>
+            <dl class="projection-metrics">
+              <div><dt title="从 +Z 轴朝 +X 轴增加">方位角</dt><dd id="projectionAzimuth">—</dd></div>
+              <div><dt>仰角</dt><dd id="projectionElevation">—</dd></div>
+              <div><dt>垂直视场</dt><dd id="projectionFov">—</dd></div>
+            </dl>
+            <div class="projection-meta"><span id="projectionSummary">—</span><span title="摄影机到模型中心的距离，以包围球半径 R 为单位">距心 <b id="projectionDistance">—</b></span></div>
+            <p id="projectionNotice" class="projection-note">点击采样点对位；视锥为方向示意。</p>
+          </div>
+        </section>
         <div id="frames" class="frames off">
           <div class="frames-head">
             <span>06 视角图集</span>

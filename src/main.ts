@@ -1,6 +1,7 @@
 import { toRGBA8 } from './postprocess.ts';
 import { runBake, type RunResult } from './run.ts';
 import { Preview, type PreviewMode } from './preview.ts';
+import { HemisphereOverview } from './hemisphere.ts';
 import { exportGLB } from './export.ts';
 import { IMPOSTOR_FRAG, IMPOSTOR_VERT } from './runtime.ts';
 import { buildZip } from './zip.ts';
@@ -90,6 +91,9 @@ const runtimeBody = $<HTMLDivElement>('runtimeBody');
 const canvases = { albedo: $<HTMLCanvasElement>('albedo'), normal: $<HTMLCanvasElement>('normal') };
 
 const preview = new Preview(previewHost);
+const hemisphere = new HemisphereOverview($('projection'), (i, j) => preview.lookFrom(i, j));
+preview.onProjection = state => hemisphere.update(state);
+hemisphere.update(preview.projectionState());
 let last: RunResult | null = null;
 let lastAtlases: { albedo: Uint8Array; normal: Uint8Array } | null = null;
 let input: { buffer: ArrayBuffer; format: string; siblings: File[]; name: string } | null = null;
@@ -1136,6 +1140,7 @@ setDirty(false);
 	setMips: (on: boolean) => preview.setMips(on),
 	debugScene: () => (preview as unknown as { scene: unknown }).scene,
 	lookFrom: (i: number, j: number) => { preview.lookFrom(i, j); },
+	projectionState: () => preview.projectionState(),
 	// 测试钩子：一次改完参数并显式提交，等价于用户点「应用并重烤」
 	setParams: (p: Partial<ReturnType<typeof params>>) => {
 		if (p.grid !== undefined) gridSel.value = String(p.grid);
