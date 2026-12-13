@@ -44,8 +44,6 @@ const analyzerHead = $<HTMLDivElement>('analyzerHead');
 const anCollapse = $<HTMLButtonElement>('anCollapse');
 const anMapsBtn = $<HTMLButtonElement>('anMapsBtn');
 const anState = $<HTMLSpanElement>('anState');
-const anAlbedoCell = $<HTMLSpanElement>('anAlbedoCell');
-const anNormalCell = $<HTMLSpanElement>('anNormalCell');
 const mapsBox = $<HTMLDivElement>('maps');
 const bench = $<HTMLDivElement>('bench');
 const inspector = $<HTMLDivElement>('inspector');
@@ -97,7 +95,7 @@ const runtimeBody = $<HTMLDivElement>('runtimeBody');
 const canvases = { albedo: $<HTMLCanvasElement>('albedo'), normal: $<HTMLCanvasElement>('normal') };
 
 const preview = new Preview(previewHost);
-const hemisphere = new HemisphereOverview($('projection'), (i, j) => preview.lookFrom(i, j));
+const hemisphere = new HemisphereOverview($('projection'), (i, j) => preview.lookFrom(i, j), $('analyzerData'));
 preview.onProjection = state => hemisphere.update(state);
 hemisphere.update(preview.projectionState());
 let last: RunResult | null = null;
@@ -711,8 +709,6 @@ function drawDiamond(canvas: HTMLCanvasElement, src: HTMLCanvasElement, grid: nu
 	ctx.restore();
 }
 
-let hudScale = Number(localStorage.getItem('impostor.hudScale') ?? '1') || 1;
-
 /** Canvas 描边从主题读，只读一次；主题改了整页刷新即可。 */
 let viewInkRgb: [number, number, number] | null = null;
 function viewInk(alpha: number): string {
@@ -725,57 +721,42 @@ function viewInk(alpha: number): string {
 	return `rgba(${r},${g},${b},${alpha})`;
 }
 
-/** 倍率改变时连 canvas 的像素尺寸一起改，不能只把 128 的图用 CSS 拉大。 */
-function applyHudScale() {
-	const px = Math.round(128 * hudScale);
-	for (const c of [miniAlbedo, miniNormal]) {
-		c.width = px;
-		c.height = px;
-		c.style.width = `${px}px`;
-		c.style.height = `${px}px`;
-	}
-	// 定位图跟着放大，但保持小比例
-	for (const c of [mapAlbedo, mapNormal]) {
-		const m = Math.round(56 * Math.min(hudScale, 1.6));
-		c.style.width = `${m}px`;
-		c.style.height = `${m}px`;
-	}
-	// 图集：悬停高亮同一格，点击锁定检查器
-for (const canvas of [miniAlbedo, miniNormal]) {
-	canvas.addEventListener('pointermove', (e) => {
-		if (!last) return;
-		const cell = cellFromDiamond(canvas, e);
-		if (cell) setHover(cell);
-	});
-	canvas.addEventListener('pointerleave', () => setHover(null));
-	canvas.addEventListener('click', (e) => {
-		const cell = cellFromDiamond(canvas, e);
-		if (cell) lockTo(cell.i, cell.j);
-	});
+type ScaleMode = 'fit' | '1' | '1.5' | '2';
+let scaleMode: ScaleMode = (localStorage.getItem('impostor.scaleMode') as ScaleMode) || '1';
+const VIEW_BASE = 112;
+
+/** 视图边长只由倍率决定；文字与控件字号不跟着变。 */
+function cellSize(): number {
+	if (scaleMode !== 'fit') return Math.round(VIEW_BASE * Number(scaleMode));
+	const host = previewHost.getBoundingClientRect();
+	const avail = Math.max(96, (host.width - 52) / 3);
+	return Math.min(224, Math.floor(avail));
 }
-// 半球：悬停时高亮对应的图集格
-$<HTMLElement>('projectionGraphic').addEventListener('pointermove', (e) => {
-	const node = (e.target as Element).closest?.('circle[data-frame]') as SVGCircleElement | null;
-	if (!node) return;
-	setHover({ i: Number(node.dataset.i), j: Number(node.dataset.j) });
-});
-$<HTMLElement>('projectionGraphic').addEventListener('pointerleave', () => setHover(null));
-// 权重行：悬停联动三视图，点击锁定
-weightsEl.addEventListener('mouseover', (e) => {
-	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
-	if (row?.dataset.i) setHover({ i: Number(row.dataset.i), j: Number(row.dataset.j) });
-});
-weightsEl.addEventListener('mouseleave', () => setHover(null));
-weightsEl.addEventListener('click', (e) => {
-	const row = (e.target as Element).closest('.wrow') as HTMLElement | null;
-	if (row?.dataset.i) lockTo(Number(row.dataset.i), Number(row.dataset.j));
-});
+
+/** 网格可能因为窄屏把格子压小，像素尺寸一律按真实布局取。 */
+function syncCanvasPixels() {
+	const cell = miniAlbedo.getBoundingClientRect().width || cellSize();
+	const px = Math.round(cell * Math.min(window.devicePixelRatio || 1, 2));
+	for (const c of [miniAlbedo, miniNormal]) {
+		if (c.width !== px) { c.width = px; c.height = px; }
+	}
+}
+
+function applyHudScale() {
+	analyzer.style.setProperty('--view-size', `${cellSize()}px`);
+	syncCanvasPixels();
+	for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
+		b.classList.toggle('on', b.dataset.scale === scaleMode);
+	}
+	localStorage.setItem('impostor.scaleMode', scaleMode);
+	paintFrames();
+}
 
 for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
-		b.classList.toggle('on', Math.abs(Number(b.dataset.scale) - hudScale) < 0.01);
-	}
-	localStorage.setItem('impostor.hudScale', String(hudScale));
-	paintFrames();
+	b.addEventListener('click', () => {
+		scaleMode = (b.dataset.scale as ScaleMode) ?? '1';
+		applyHudScale();
+	});
 }
 
 // 图集：悬停高亮同一格，点击锁定检查器
@@ -809,9 +790,31 @@ weightsEl.addEventListener('click', (e) => {
 	if (row?.dataset.i) lockTo(Number(row.dataset.i), Number(row.dataset.j));
 });
 
-for (const b of Array.from(hudScaleBar.querySelectorAll('button'))) {
-	b.addEventListener('click', () => { hudScale = Number(b.dataset.scale); applyHudScale(); });
-}
+// 右下角拖拽：整体等比缩放（与倍率按钮同一套尺寸）
+const grip = $<HTMLDivElement>('analyzerGrip');
+grip.addEventListener('pointerdown', (e) => {
+	e.preventDefault();
+	e.stopPropagation();
+	grip.setPointerCapture(e.pointerId);
+	const startX = e.clientX;
+	const start = cellSize();
+	const move = (ev: PointerEvent) => {
+		const next = Math.min(224, Math.max(80, Math.round(start + (ev.clientX - startX) / 3)));
+		analyzer.style.setProperty('--view-size', `${next}px`);
+		syncCanvasPixels();
+	};
+	const up = () => {
+		grip.removeEventListener('pointermove', move);
+		grip.removeEventListener('pointerup', up);
+		const size = parseInt(analyzer.style.getPropertyValue('--view-size'), 10) || VIEW_BASE;
+		scaleMode = Math.abs(size - VIEW_BASE) < 6 ? '1' : (size >= VIEW_BASE * 1.75 ? '2' : '1.5');
+		analyzer.style.removeProperty('--view-size');
+		applyHudScale();
+	};
+	grip.addEventListener('pointermove', move);
+	grip.addEventListener('pointerup', up);
+});
+
 // 拖动整个分析器（标题栏），位置持久化
 analyzerHead.addEventListener('pointerdown', (e) => {
 	if ((e.target as HTMLElement).closest('button')) return;
@@ -844,7 +847,7 @@ try {
 
 analyzerHead.addEventListener('dblclick', (e) => {
 	if ((e.target as HTMLElement).closest('button, canvas')) return;
-	hudScale = 1;
+	scaleMode = '1';
 	applyHudScale();
 });
 
@@ -873,6 +876,13 @@ function setHover(cell: { i: number; j: number } | null) {
 	for (const row of Array.from(weightsEl.querySelectorAll<HTMLElement>('.wrow'))) {
 		row.classList.toggle('hover', row.dataset.frame === key && key !== '');
 	}
+}
+
+let cellObserver: ResizeObserver | null = null;
+function watchCells() {
+	if (cellObserver) return;
+	cellObserver = new ResizeObserver(() => { syncCanvasPixels(); paintFrames(); });
+	cellObserver.observe(miniAlbedo);
 }
 
 function paintFrames() {
@@ -917,16 +927,14 @@ function paintFrames() {
 	});
 	weightsEl.innerHTML = rows3.join('');
 
-	const shown = hoverCell ?? insp.locked ?? n;
 	anState.textContent = used.length > 1
-		? `(${n.i},${n.j}) · ${used.length} 帧 · ${used.map(c => c.w.toFixed(2)).join('/')}`
+		? `(${n.i},${n.j}) · ${used.length} 帧`
 		: `(${n.i},${n.j}) · 第 ${n.j * grid + n.i} 帧`;
-	anAlbedoCell.textContent = `(${shown.i},${shown.j})`;
-	anNormalCell.textContent = `(${shown.i},${shown.j})`;
 	frameInfo.textContent = anState.textContent;
 }
 
 function startFrames() {
+	watchCells();
 	paintFrames();
 	preview.onFrames = (f) => { frameState = f; paintFrames(); if (insp.follow) drawInspector(); };
 	const f = preview.activeFrames();
@@ -1263,8 +1271,8 @@ setDirty(false);
 	},
 	runtimeState: () => ({ view: runtime.view, blend: runtime.blend, parallax: runtime.parallax, cutout: runtime.cutout, fullCard: toggles.full }),
 	setToggle: (key: 'wire' | 'ghost' | 'full' | 'grid', on: boolean) => { toggles[key] = on; applyToggles(); },
-	hudScale: () => hudScale,
-	setHudScale: (v: number) => { hudScale = Math.min(2, Math.max(1, v)); applyHudScale(); },
+	hudScale: () => cellSize() / VIEW_BASE,
+	setHudScale: (v: number) => { scaleMode = v >= 1.75 ? '2' : (v >= 1.25 ? '1.5' : '1'); applyHudScale(); },
 	setMips: (on: boolean) => preview.setMips(on),
 	debugScene: () => (preview as unknown as { scene: unknown }).scene,
 	lookFrom: (i: number, j: number) => { preview.lookFrom(i, j); },
@@ -1280,7 +1288,7 @@ setDirty(false);
 		setDirty(false);
 		return bake();
 	},
-	frameInfo: () => frameInfo.textContent,
+	frameInfo: () => anState.textContent,
 	mapDrawn: () => {
 		const c = mapAlbedo.getContext('2d')!;
 		const d = c.getImageData(0, 0, mapAlbedo.width, mapAlbedo.height).data;
