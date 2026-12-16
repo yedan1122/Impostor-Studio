@@ -28,6 +28,8 @@
 | 15 | [17-appendix.md](17-appendix.md) | 参考资产、数字出处、外部链接 |
 | 16 | [18-selfcheck.md](18-selfcheck.md) | 交付前自检清单 |
 
+专题记录：[茶壶硬表面边缘碎裂诊断与修复计划](teapot-edge-repair-plan.md)（复现证据、根因定位、分阶段修复与回归验收）。
+
 ## 已定决策
 
 1. 烘焙后端 WebGL2 加 MRT。运行时出 GLSL3 一份材质。TSL 版没做，原因是它要换 WebGPURenderer，等于第二套渲染路径加第二套验收，收益只是写法更现代。
