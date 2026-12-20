@@ -34,14 +34,15 @@ http.createServer((req, res) => {
 		if (ext === '.ts') {
 			try {
 				const js = stripTypeScriptTypes(data.toString('utf8'));
-				res.writeHead(200, { 'content-type': MIME['.ts'] });
+				res.writeHead(200, { 'content-type': MIME['.ts'], 'cache-control': 'no-store' });
 				res.end(js);
 			} catch (e) {
 				res.writeHead(500).end(`strip failed: ${e.message}`);
 			}
 			return;
 		}
-		res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
+		// 本地开发服务器：一律不缓存，免得改完代码还要手动强刷
+		res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', 'cache-control': 'no-store' });
 		res.end(data);
 	});
 }).listen(port, '127.0.0.1', () => console.log(`serve ${root} on http://127.0.0.1:${port}`));

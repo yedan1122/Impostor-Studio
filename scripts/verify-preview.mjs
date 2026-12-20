@@ -90,8 +90,8 @@ const run = await withPage(
 		const atlas = await evaluate(`(async () => {
 			const c = document.getElementById('miniAlbedo');
 			const box = c.getBoundingClientRect();
-			const host = document.getElementById('frames').getBoundingClientRect();
-			const panel = document.getElementById('frames').getBoundingClientRect();
+			const host = document.getElementById('analyzer').getBoundingClientRect();
+			const panel = document.getElementById('analyzer').getBoundingClientRect();
 			const before = window.__impostor.frameInfo();
 			window.__impostor.lookFrom(0, 7);
 			await new Promise(r => setTimeout(r, 400));
@@ -259,10 +259,10 @@ const checks = [
 	['昂贵参数只标脏，不自动重烤', run.dirty.bar === 'flex' && run.dirty.grid === run.dirty.before && run.dirty.applyDisabled === false, JSON.stringify(run.dirty)],
 	['应用后进入烘焙，可取消', run.cancelled.midStage === 'bake' && /已取消/.test(run.cancelled.status) && run.cancelled.stage === 'idle', `${run.cancelled.midStage} → ${run.cancelled.status.slice(0, 8)}`],
 	['烘焙中显示 ETA', run.cancelled.etaSeen === true, run.cancelled.midStatus.slice(0, 26)],
-	['帧面板贴在视口内', run.atlas.overflow === 0, `${run.atlas.overflow}px`],
+	['分析器贴在视口内', run.atlas.overflow === 0, `${run.atlas.overflow}px`],
 	['帧导航画出 64 格菱形', run.atlas.drawn > 1500, String(run.atlas.drawn)],
 	['定位图画出整张图集', run.atlas.mapped > 2000, String(run.atlas.mapped)],
-	['面板不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
+	['分析器不被裁切（高度 >= 150）', run.atlas.panel[1] >= 150, `${run.atlas.panel[0]}×${run.atlas.panel[1]}`],
 	['转动视角时当前帧实时变化', run.atlas.after.startsWith('(') && run.atlas.after !== run.atlas.before, `${run.atlas.before} → ${run.atlas.after}`],
 	['点导航格子锁定检查器', /锁定/.test(run.atlasLock.locked) && /cell \(0, 7\)/.test(run.atlasLock.read), JSON.stringify(run.atlasLock)],
 	['地面是世界网格不是圆盘，可开关', run.ground.found && run.ground.segs >= 2 && run.ground.hidden, JSON.stringify(run.ground)],
